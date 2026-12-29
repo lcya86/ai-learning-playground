@@ -1,0 +1,35 @@
+:root {
+  color: #29243b;
+  background: #fbf8ee;
+  font-family: system-ui, -apple-system, "PingFang SC", sans-serif;
+  --border: #ded7ee;
+  --primary: #513c9b;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; font-size: 18px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px clamp(16px, 5vw, 56px); border-bottom: 1px solid #e9e2d5; }
+.brand { font-weight: 800; }
+.brand span { color: var(--primary); margin-right: 4px; }
+main { max-width: 820px; padding: 24px 16px 36px; margin: auto; }
+.intro { margin-bottom: 16px; }
+.intro p { margin: 9px 0 0; color: #625779; }
+.badge { display: inline-block; border-radius: 999px; background: #e9e2fa; padding: 4px 10px; font-size: 14px; font-weight: 750; }
+#panel { background: #fff; min-height: 340px; border: 1px solid #ece5d9; border-radius: 22px; padding: clamp(18px, 5vw, 44px); }
+h1 { margin: 0 0 12px; font-size: clamp(27px, 5vw, 39px); line-height: 1.25; text-wrap: balance; }
+#message { min-height: 1.5em; margin: 0 0 16px; line-height: 1.55; }
+button, .idea-input { font: inherit; color: inherit; }
+button { font-weight: 700; border: 1px solid var(--border); padding: 9px 14px; min-height: 46px; background: #f5f0fd; border-radius: 12px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--primary); }
+button:focus-visible, .idea-input:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+button:disabled { opacity: .55; cursor: default; }
+.primary { background: var(--primary); border-color: var(--primary); color: white; }
+.plain { background: #fff; }
+.row, .options { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+.option { display: grid; gap: 4px; flex: 1 1 125px; justify-items: center; padding: 12px; }
+.icon { font-size: 31px; line-height: 1.15; }
+.caption, .note { font-size: 14px; color: #635b73; }
+.options + .row { margin-top: 20px; }
+.note { margin: 16px 0 0; }
+.hint { background: #fff3d7; border-radius: 10px; padding: 9px 12px; line-height: 1.55; }
+.idea-input { display: block; width: 100%; min-height: 50px; margin: 6px 0 14px; border: 1px solid var(--border); border-radius: 10px; background: white; padding: 8px 12px; }

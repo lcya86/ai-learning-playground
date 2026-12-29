@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AI 学习游乐场</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <span class="brand"><span aria-hidden="true">✦</span> AI 学习游乐场</span>
+      <button id="stop" class="plain" type="button" disabled>退出体验</button>
+    </header>
+    <main>
+      <div class="intro">
+        <span class="badge" id="mode">本地原型</span>
+        <p>先想做什么，再试着做。</p>
+      </div>
+      <section id="panel" aria-labelledby="title">
+        <h1 id="title" tabindex="-1">正在打开游乐场…</h1>
+        <p id="message" role="status"></p>
+        <div id="controls"></div>
+      </section>
+      <p class="note">成人演示 · 不开启麦克风 · 在线模式会发送虚构想法给模型，请不要输入真实儿童信息</p>
+    </main>
+  </body>
+</html>
