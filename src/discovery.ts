@@ -64,9 +64,10 @@ function ruleSignature(option: Clues) {
 }
 
 export function fixtureDiscovery(input: DiscoveryInput): Discovery {
-  const topic = /飞船|太空|宇宙|机器人/.test(input.idea + (input.detail ?? "")) ? "space" :
-    /店|买|卖/.test(input.idea + (input.detail ?? "")) ? "shop" : "park";
-  const scene = topic === "space" ? { place: "太空站", actor: "机器伙伴", item: "能量电池" } :
+  const idea = input.idea + (input.detail ?? "");
+  const topic = /温室|幼苗|种植|浇水/.test(idea) ? "garden" : /飞船|太空|宇宙|机器人/.test(idea) ? "space" :
+    /店|买|卖/.test(idea) ? "shop" : "park";
+  const scene = topic === "garden" ? { place: "温室", actor: "育苗伙伴", item: "小幼苗" } : topic === "space" ? { place: "太空站", actor: "机器伙伴", item: "能量电池" } :
     topic === "shop" ? { place: "宠物店", actor: "小帮手", item: "玩具" } :
     { place: "小岛营地", actor: "探险队员", item: "贴纸" };
   const alternate = input.previous?.some(option => option.intent === "activity" &&
@@ -78,7 +79,25 @@ export function fixtureDiscovery(input: DiscoveryInput): Discovery {
     topic === "shop" ? ["猫玩具", "狗玩具", "猫用品货架", "狗用品货架"] :
     ["圆形贴纸", "方形贴纸", "圆形标记区", "方形标记区"];
   const traits = topic === "space" ? ["照明", "通信"] : topic === "shop" ? ["猫用", "狗用"] : ["圆形", "方形"];
-  if (topic === "space" && /预算|证据|模拟|状态/.test(input.idea + (input.detail ?? ""))) {
+  if (topic === "garden" && !input.previous?.some(option => option.intent === "activity" && option.activity.kind === "world")) {
+    return { question: "你想在温室试试怎样照料幼苗吗？", options: [{
+      intent: "activity", scene, activity: {
+        kind: "world", title: "检查土壤并照料幼苗",
+        facts: [{ label: "剩余水量", start: 2, max: 2 }, { label: "当前土壤湿度", start: 0, max: 1 },
+          { label: "已观察幼苗", start: 0, max: 1 }, { label: "初始土壤读数", start: 0, max: 1, hidden: true }],
+        actions: [
+          { label: "检查土壤", when: [], effects: [], reveal: [3] },
+          { label: "给花盆浇水", when: [{ fact: 3, op: "eq", value: 0 }],
+            effects: [{ fact: 0, delta: -1 }, { fact: 1, delta: 1 }], reveal: [] },
+          { label: "观察幼苗", when: [{ fact: 1, op: "eq", value: 1 }], effects: [{ fact: 2, delta: 1 }], reveal: [] },
+        ],
+        invariants: [{ terms: [{ fact: 0, weight: 1 }, { fact: 1, weight: 1 }], op: "eq", value: 2 }],
+        goals: [[{ terms: [{ fact: 2, weight: 1 }], op: "eq", value: 1 }]],
+      },
+    }] };
+  }
+  if (topic === "space" && /预算|证据|模拟|状态/.test(idea) &&
+    !input.previous?.some(option => option.intent === "activity" && option.activity.kind === "world")) {
     return { question: "你想看看维修时每一步会改变什么吗？", options: [{
       intent: "activity", scene, activity: {
         kind: "world", title: "检查并恢复照明",

@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node src/server.ts",
     "start:hairfree": "node scripts/hairfree.ts",
+    "setup:tts": "node scripts/setup-mili-tts.mjs",
     "test": "node --test"
   },
   "dependencies": {

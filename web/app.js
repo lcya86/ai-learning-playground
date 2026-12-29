@@ -1,8 +1,16 @@
+import { mountScene } from "/scene.js";
+import { createNarrator } from "/narrator.js";
+
 const title = document.querySelector("#title");
 const message = document.querySelector("#message");
 const controls = document.querySelector("#controls");
+const sceneHost = document.querySelector("#scene");
 const stopButton = document.querySelector("#stop");
 const mode = document.querySelector("#mode");
+const speechStatus = document.querySelector("#speech-status");
+const { listen, stop: silence } = createNarrator(text => {
+  if (speechStatus.textContent !== text) speechStatus.textContent = text;
+});
 
 let session;
 let interaction = 0;
@@ -11,6 +19,10 @@ let pollTimer;
 let draftIdea = "";
 let draftDetail = "";
 let pickedItem;
+let sceneUI;
+let sceneUIId;
+let previewTimer;
+let previewRead = 0;
 
 async function request(path, body) {
   const response = await fetch(path, body === undefined ? {} : {
@@ -49,24 +61,6 @@ function group(className = "row") {
   return row;
 }
 
-function silence() {
-  window.speechSynthesis?.cancel();
-}
-
-function listen(text) {
-  silence();
-  const voice = window.speechSynthesis?.getVoices().find(item => item.localService && /^zh\b/i.test(item.lang));
-  if (!voice) {
-    message.textContent = "这台设备没有可用的本地中文语音。可以看图继续，或先退出。";
-    return;
-  }
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.voice = voice;
-  utterance.lang = voice.lang;
-  utterance.rate = 0.88;
-  window.speechSynthesis.speak(utterance);
-}
-
 function accept(next, marker) {
   if (marker !== interaction || !session || session.id !== next.id || next.revision < session.revision) return;
   session = next;
@@ -88,7 +82,7 @@ async function poll(marker, id) {
   }
 }
 
-async function move(type, payload) {
+async function move(type, payload, binding = {}) {
   if (busy || !session || session.state === "ended") return;
   silence();
   clearTimeout(pollTimer);
@@ -97,7 +91,12 @@ async function move(type, payload) {
   busy = true;
   for (const control of controls.querySelectorAll("button")) control.disabled = true;
   try {
-    const next = await request(`/v1/sessions/${id}/actions`, { actionId: crypto.randomUUID(), revision, type, payload });
+    const action = { actionId: crypto.randomUUID(), revision, type, payload, ...binding };
+    const path = `/v1/sessions/${id}/actions`;
+    const next = await request(path, action).catch(error => {
+      if (!(error instanceof TypeError) || marker !== interaction) throw error;
+      return request(path, action);
+    });
     if (marker !== interaction) return;
     busy = false;
     if (type === "change") { draftIdea = ""; draftDetail = ""; }
@@ -105,15 +104,17 @@ async function move(type, payload) {
   } catch (error) {
     if (marker !== interaction) return;
     busy = false;
-    if (error.message === "STATE_CHANGED") {
+    if (["STATE_CHANGED", "MOVE_CHANGED", "SCENE_CHANGED", "ART_CHANGED"].includes(error.message)) {
       await poll(marker, id);
       if (type === "change" && marker === interaction && session.state !== "ended") await move("change");
       return;
     }
     render();
-    message.textContent = error.message === "INVALID_IDEA"
-      ? "请用一句简短的虚构想法，不要写联系方式或其他个人信息。"
-      : "刚才没能完成这一步。可以再试，也可以退出。";
+    message.textContent = {
+      INVALID_IDEA: "请用一句简短的虚构想法，不要写联系方式或其他个人信息。",
+      MOVE_CLOSER: "先走到道具旁，等角色停下再操作。",
+      ACTION_LIMIT: "这次体验的操作额度已用完。可以退出后重新开始。",
+    }[error.message] ?? "刚才没能完成这一步。可以再试，也可以退出。";
   }
 }
 
@@ -206,11 +207,82 @@ function renderDirections() {
   button(group(), "用这个线索再想想", clarify);
 }
 
+function renderScenePreview(task) {
+  const { scene } = task;
+  const url = `/v1/sessions/${session.id}/scenes/${scene.sceneId}`;
+  const row = group();
+  const enter = button(row, "开始", () => {
+    const art = scene.art;
+    const generated = art.phase === "settled" && art.assets.some(asset => asset.state === "generated");
+    move("start", { sceneId: scene.sceneId, mode: generated ? "generated" : "basic", manifestVersion: art.manifestVersion });
+  }, { className: "primary" });
+  const basic = button(row, "用基础场景开始", () => move("start", { sceneId: scene.sceneId, mode: "basic" }));
+  button(row, "换个方向", () => move("change"));
+  button(row, "听一听", () => listen(task.goal));
+  const detail = make("p", { className: "caption" });
+  detail.setAttribute("role", "status");
+  controls.append(detail);
+  function display() {
+    const art = scene.art;
+    const waiting = art.phase === "preparing";
+    const ready = art.assets.filter(asset => asset.state === "generated").length;
+    const done = art.assets.filter(asset => asset.state !== "pending").length;
+    enter.disabled = waiting || busy;
+    enter.hidden = waiting;
+    enter.textContent = ready ? "进入专属场景" : "开始游戏";
+    basic.hidden = !waiting;
+    detail.textContent = waiting ? `正在绘制背景与道具 · ${done} / ${art.assets.length}` :
+      ready && ready !== art.assets.length ? "部分道具采用基础画面。" : "";
+  }
+  const token = previewRead;
+  async function pollArt() {
+    if (token !== previewRead || session?.state !== "preview" || busy) return;
+    try {
+      const next = await request(`${url}/art`);
+      if (token !== previewRead || busy || next.sceneId !== scene.sceneId) return;
+      if (next.manifestVersion >= scene.art.manifestVersion) scene.art = next;
+      display();
+    } catch {
+      if (token !== previewRead || busy) return;
+      detail.textContent = "暂时无法查看生图进度，仍可用基础场景开始。";
+    }
+    if (scene.art.phase === "preparing") previewTimer = setTimeout(pollArt, 1000);
+  }
+  display();
+  if (scene.art.phase === "preparing") previewTimer = setTimeout(pollArt, 1000);
+}
+
+function renderScene() {
+  const scene = session?.challenge?.scene;
+  const playing = session?.state === "playing";
+  if (!scene || (!playing && session.state !== "completed" && session.state !== "explanation")) {
+    sceneUI?.destroy();
+    sceneUI = undefined;
+    sceneUIId = undefined;
+    return;
+  }
+  if (sceneUIId !== scene.sceneId) {
+    sceneUI?.destroy();
+    sceneUIId = scene.sceneId;
+    const id = session.id;
+    sceneUI = mountScene(sceneHost, {
+      busy: () => busy,
+      walk: (sceneId, seq, to) => {
+        silence();
+        return request(`/v1/sessions/${id}/walk`, { sceneId, seq, to });
+      },
+      resync: () => poll(interaction, id),
+      act: (index, sceneId, expectedMoveSeq) => move("world_action", index, { sceneId, expectedMoveSeq }),
+    });
+  }
+  sceneUI.update(scene, session.challenge.activity, playing, `/v1/sessions/${session.id}/scenes/${scene.sceneId}/assets`);
+}
+
 function renderActivity(task) {
   const activity = task.activity;
   title.textContent = activity.title;
   if (activity.kind === "world") {
-    const { facts, actions, invariants, goals } = activity.view;
+    const { facts, invariants, goals } = activity.view;
     const resources = group("state-grid");
     for (const fact of facts) {
       const card = make("div", { className: "state-card" });
@@ -222,11 +294,6 @@ function renderActivity(task) {
     rules.append(make("li", { text: `目标：${goals.join("；或者 ")}` }));
     for (const invariant of invariants) rules.append(make("li", { text: `一直要遵守：${invariant}` }));
     controls.append(rules);
-    const row = group("options");
-    actions.forEach((action, index) => {
-      const previews = [...action.effects, ...action.observes.map(label => `可观察：${label}`)];
-      button(row, [action.label, ...previews].join(" · "), () => move("world_action", index), { className: "option" });
-    });
   } else if (activity.kind === "sequence") {
     const rules = make("ul", { className: "task-rules" });
     for (const { before, after } of activity.dependencies) {
@@ -288,6 +355,9 @@ function renderPlaying() {
 }
 
 function render() {
+  previewRead++;
+  clearTimeout(previewTimer);
+  renderScene();
   controls.replaceChildren();
   message.textContent = "";
   stopButton.disabled = !session || session.state === "ended";
@@ -318,6 +388,7 @@ function render() {
     }
     case "recoverable": {
       title.textContent = "这次没找到合适的挑战";
+      message.textContent = session.feedback ?? "";
       const row = group();
       button(row, "再试一次", () => move("retry"), { className: "primary" });
       button(row, "换个方向", () => move("change"));
@@ -326,6 +397,7 @@ function render() {
     case "preview": {
       title.textContent = "想不想试试？";
       message.textContent = session.challenge.goal;
+      if (session.challenge.scene) { renderScenePreview(session.challenge); break; }
       const row = group();
       button(row, "开始", () => move("start"), { className: "primary" });
       button(row, "换个方向", () => move("change"));

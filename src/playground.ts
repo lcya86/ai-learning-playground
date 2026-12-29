@@ -6,6 +6,12 @@ import type { Discover, Discovery, DiscoveryInput } from "./discovery.ts";
 import { findOrder, missingPrerequisites } from "./activities.ts";
 import { advanceWorld, initialWorld, solveWorld, worldDone, worldView } from "./world.ts";
 import type { WorldState } from "./world.ts";
+import { inGrid, motionView, route, sameCell, stepMs } from "./navigation.ts";
+import type { Motion } from "./navigation.ts";
+import { artSpecs, createScene } from "./scene.ts";
+import type { SceneMap } from "./scene.ts";
+import { createArtService } from "./scene-art.ts";
+import type { ArtJob } from "./scene-art.ts";
 
 type State = "asking" | "exploring" | "directions" | "explore_failed" | "confirming" | "generating" | "preview" | "recoverable" | "playing" | "completed" | "explanation" | "ended";
 type Generate = (clues: Clues, signal: AbortSignal) => Promise<unknown>;
@@ -24,6 +30,7 @@ type Session = {
   matches: { item: number; target: number }[];
   world?: WorldState;
   worldHistory: WorldState[];
+  scene?: { map: SceneMap; motion: Motion; art: ArtJob; solutionLength: number };
   hints: number;
   feedback?: string;
   run?: AbortController;
@@ -40,14 +47,38 @@ export class PlaygroundError extends Error {
   }
 }
 
-export function createPlayground(generate: Generate, timeoutMs = 8000, discover: Discover = async input => fixtureDiscovery(input)) {
+const actionLimit = 256;
+const actionReserve = 24;
+const idleMs = 30 * 60 * 1000;
+
+type Options = { art?: ReturnType<typeof createArtService>; now?: () => number; wallTime?: () => number };
+export function createPlayground(generate: Generate, timeoutMs = 8000, discover: Discover = async input => fixtureDiscovery(input),
+  { art = createArtService(), now = () => performance.now(), wallTime = Date.now }: Options = {}) {
   const sessions = new Map<string, Session>();
 
-  function get(id: string) {
+  function expired(session: Session) {
+    if (wallTime() - session.touched < idleMs) return false;
+    reset(session, "ended");
+    sessions.delete(session.id);
+    return true;
+  }
+
+  function reap() { for (const session of sessions.values()) expired(session); }
+
+  function get(id: string, touch = true) {
     const session = sessions.get(id);
-    if (!session) throw new PlaygroundError("SESSION_NOT_FOUND", 404);
-    session.touched = Date.now();
+    if (!session || expired(session)) throw new PlaygroundError("SESSION_NOT_FOUND", 404);
+    if (touch) session.touched = wallTime();
     return session;
+  }
+
+  function sceneFor(session: Session, sceneId: unknown) {
+    if (!session.scene || session.scene.map.sceneId !== sceneId) throw new PlaygroundError("SCENE_CHANGED", 409);
+    return session.scene;
+  }
+
+  function fitsBudget(session: Session, solutionLength: number) {
+    return solutionLength + 1 + actionReserve <= actionLimit - session.actions.size;
   }
 
   function snapshot(session: Session) {
@@ -69,6 +100,9 @@ export function createPlayground(generate: Generate, timeoutMs = 8000, discover:
       activity: activity?.kind === "world" ? {
         kind: "world", title: activity.title, view: worldView(activity, session.world ?? initialWorld(activity)),
       } : activity,
+      scene: session.scene ? {
+        ...session.scene.map, motion: motionView(session.scene.motion, now()), art: session.scene.art.snapshot(),
+      } : undefined,
       stepsDone: activity?.kind === "sequence" ? session.history.slice() : undefined,
       matches: activity?.kind === "match" ? session.matches.map(pair => ({ ...pair })) : undefined,
     } : undefined;
@@ -100,7 +134,7 @@ export function createPlayground(generate: Generate, timeoutMs = 8000, discover:
       intent: session.state === "confirming" && session.clues ? intentText(session.clues) : undefined,
       directions: session.state === "directions" && session.directions
         ? { question: session.directions.question, options: session.directions.options.map(directionText) } : undefined,
-      challenge, hint, explanation, feedback: visible ? session.feedback : undefined,
+      challenge, hint, explanation, feedback: visible || session.state === "recoverable" ? session.feedback : undefined,
       completed: session.state === "completed", usedHint: visible ? session.hints > 0 : false,
     };
   }
@@ -119,6 +153,8 @@ export function createPlayground(generate: Generate, timeoutMs = 8000, discover:
     session.matches = [];
     session.world = undefined;
     session.worldHistory = [];
+    session.scene?.art.dispose();
+    session.scene = undefined;
     session.hints = 0;
     run?.abort();
   }
@@ -155,9 +191,22 @@ export function createPlayground(generate: Generate, timeoutMs = 8000, discover:
     runAsync(session, "generating", signal => clues.intent === "activity" ? Promise.resolve(compose(clues)) : generate(clues, signal), result => {
       const proposal = validate(clues, result);
       if (!proposal) return "recoverable";
+      if (proposal.family === "activity" && proposal.activity.kind === "world") {
+        const world = proposal.activity;
+        const solution = solveWorld(world);
+        if (!solution || !fitsBudget(session, solution.length)) {
+          session.feedback = "这道题需要更多操作。可以换道短题，或退出后重新开始。";
+          return "recoverable";
+        }
+        const story = getScene(clues);
+        const map = createScene(randomUUID(), story, world);
+        session.world = initialWorld(world);
+        session.scene = { map, solutionLength: solution.length, art: art.begin(map.sceneId, artSpecs(map, story)),
+          motion: { seq: 0, cell: map.spawn, path: [], startedAt: now() } };
+      }
+      session.feedback = undefined;
       session.proposal = proposal;
       session.counts = proposal.family === "share" ? Array<number>(proposal.guests).fill(0) : [];
-      if (proposal.family === "activity" && proposal.activity.kind === "world") session.world = initialWorld(proposal.activity);
       return "preview";
     });
   }
@@ -174,20 +223,44 @@ export function createPlayground(generate: Generate, timeoutMs = 8000, discover:
   }
 
   return {
+    reap,
+    close() {
+      for (const session of sessions.values()) reset(session, "ended");
+      sessions.clear();
+    },
     open() {
-      for (const [id, session] of sessions) {
-        if (Date.now() - session.touched > 30 * 60 * 1000) {
-          reset(session, "ended");
-          sessions.delete(id);
-        }
-      }
+      reap();
       if (sessions.size >= 64) throw new PlaygroundError("SESSION_LIMIT", 429);
-      const session: Session = { id: randomUUID(), revision: 0, state: "asking", touched: Date.now(), actions: new Map(),
+      const session: Session = { id: randomUUID(), revision: 0, state: "asking", touched: wallTime(), actions: new Map(),
         counts: [], history: [], matches: [], worldHistory: [], hints: 0 };
       sessions.set(session.id, session);
       return snapshot(session);
     },
-    read(id: string) { return snapshot(get(id)); },
+    read(id: string) { return snapshot(get(id, false)); },
+    art(id: string, sceneId: string) { return sceneFor(get(id, false), sceneId).art.snapshot(); },
+    image(id: string, sceneId: string, assetId: string, version: number) {
+      return sceneFor(get(id, false), sceneId).art.image(assetId, version);
+    },
+    walk(id: string, input: unknown) {
+      const session = get(id);
+      if (session.state !== "playing") throw new PlaygroundError("INVALID_STATE", 409);
+      if (!input || typeof input !== "object") throw new PlaygroundError("INVALID_INPUT");
+      const { sceneId, seq, to } = input as { sceneId?: unknown; seq?: unknown; to?: unknown };
+      const level = sceneFor(session, sceneId);
+      if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 1 || !inGrid(to, level.map.size)) {
+        throw new PlaygroundError("INVALID_INPUT");
+      }
+      const time = now();
+      const current = motionView(level.motion, time);
+      const response = () => ({ sceneId: level.map.sceneId, ...motionView(level.motion, time) });
+      if (seq === current.seq && level.motion.target && sameCell(to, level.motion.target)) return response();
+      if (seq !== current.seq + 1) throw new PlaygroundError("MOVE_CHANGED", 409);
+      if (current.remainingMs) throw new PlaygroundError("STILL_WALKING", 409);
+      const path = route(level.map, current.cell, to);
+      if (!path) throw new PlaygroundError("UNREACHABLE", 409);
+      level.motion = { seq, cell: current.cell, path, target: to, startedAt: time };
+      return response();
+    },
     stop(id: string) {
       const session = get(id);
       if (session.state !== "ended") {
@@ -200,18 +273,20 @@ export function createPlayground(generate: Generate, timeoutMs = 8000, discover:
       const session = get(id);
       if (session.state === "ended") return snapshot(session);
       if (!input || typeof input !== "object") throw new PlaygroundError("INVALID_INPUT");
-      const { actionId, revision, type, payload } = input as { actionId: unknown; revision: unknown; type: unknown; payload?: unknown };
+      const { actionId, revision, type, payload, sceneId, expectedMoveSeq } = input as {
+        actionId: unknown; revision: unknown; type: unknown; payload?: unknown; sceneId?: unknown; expectedMoveSeq?: unknown;
+      };
       if (typeof actionId !== "string" || !/^[\w-]{1,64}$/.test(actionId) || !Number.isSafeInteger(revision) || typeof type !== "string") {
         throw new PlaygroundError("INVALID_INPUT");
       }
-      const fingerprint = createHash("sha256").update(JSON.stringify([revision, type, payload])).digest("base64url");
+      const fingerprint = createHash("sha256").update(JSON.stringify([revision, type, payload, sceneId, expectedMoveSeq])).digest("base64url");
       const previous = session.actions.get(actionId);
       if (previous !== undefined) {
         if (previous !== fingerprint) throw new PlaygroundError("ACTION_REUSED", 409);
         return snapshot(session);
       }
       if (session.revision !== revision) throw new PlaygroundError("STATE_CHANGED", 409);
-      if (session.actions.size >= 256) throw new PlaygroundError("ACTION_LIMIT", 429);
+      if (session.actions.size >= actionLimit) throw new PlaygroundError("ACTION_LIMIT", 429);
       const requireState = (state: State) => {
         if (session.state !== state) throw new PlaygroundError("INVALID_STATE", 409);
       };
@@ -264,9 +339,31 @@ export function createPlayground(generate: Generate, timeoutMs = 8000, discover:
         case "change": reset(session, "asking"); break;
         case "confirm": requireState("confirming"); begin(session); break;
         case "retry": requireState("recoverable"); begin(session); break;
-        case "start": requireState("preview"); session.state = "playing"; break;
+        case "start": {
+          requireState("preview");
+          if (session.scene) {
+            if (!fitsBudget(session, session.scene.solutionLength)) throw new PlaygroundError("ACTION_LIMIT", 429);
+            if (!payload || typeof payload !== "object") throw new PlaygroundError("INVALID_INPUT");
+            const start = payload as { sceneId?: unknown; mode?: unknown; manifestVersion?: number };
+            const level = sceneFor(session, start.sceneId);
+            if (start.mode !== "basic" && start.mode !== "generated") throw new PlaygroundError("INVALID_INPUT");
+            if (!level.art.lock(start.mode, start.manifestVersion)) throw new PlaygroundError("ART_CHANGED", 409);
+          }
+          session.state = "playing";
+          break;
+        }
         case "hint": requireState("playing"); session.hints = Math.min(2, session.hints + 1); break;
-        case "explain": requireState("playing"); session.state = "explanation"; break;
+        case "explain": {
+          requireState("playing");
+          if (session.scene) {
+            const motion = session.scene.motion;
+            const time = now();
+            const reached = Math.min(motion.path.length, Math.floor((time - motion.startedAt) / stepMs));
+            session.scene.motion = { seq: motion.seq, cell: motion.path[reached - 1] ?? motion.cell, path: [], startedAt: time };
+          }
+          session.state = "explanation";
+          break;
+        }
         case "choose":
           requireState("playing");
           if (proposal?.family !== "sign" || (payload !== "exit" && payload !== "enter")) throw new PlaygroundError("INVALID_INPUT");
@@ -341,6 +438,14 @@ export function createPlayground(generate: Generate, timeoutMs = 8000, discover:
           requireState("playing");
           if (proposal?.family !== "activity" || proposal.activity.kind !== "world" || !session.world || typeof payload !== "number" ||
             !Number.isInteger(payload) || payload < 0 || payload >= proposal.activity.actions.length) throw new PlaygroundError("INVALID_INPUT");
+          const level = sceneFor(session, sceneId);
+          const motion = motionView(level.motion, now());
+          if (expectedMoveSeq !== motion.seq) throw new PlaygroundError("MOVE_CHANGED", 409);
+          const stationId = level.map.actionBindings.find(binding => binding.actionIndex === payload)?.stationId;
+          const station = level.map.stations.find(item => item.id === stationId);
+          if (motion.remainingMs || !station?.use.some(cell => sameCell(cell, motion.cell))) {
+            throw new PlaygroundError("MOVE_CLOSER", 409);
+          }
           const next = advanceWorld(proposal.activity, session.world, payload);
           if ("error" in next) {
             session.feedback = {

@@ -1,0 +1,79 @@
+{
+  "files": {
+    "worker.js": {
+      "url": "https://raw.githubusercontent.com/kevinzhow/mili-tts/03ea40c0c4fb2c9403ba76f497219a663e96d35f/web/site/worker.js",
+      "size": 4815,
+      "sha256": "c331e0e8d908c44f8e27cd9264edb0b9db9d5b7a80a55f4c4e7696466bbf9c28"
+    },
+    "LICENSE": {
+      "url": "https://raw.githubusercontent.com/kevinzhow/mili-tts/03ea40c0c4fb2c9403ba76f497219a663e96d35f/LICENSE",
+      "size": 11341,
+      "sha256": "36dbd4235ba07efde1f88e70f553403b04a0d964892d21afbcdb28f41bcd3bd8"
+    },
+    "NOTICE": {
+      "url": "https://raw.githubusercontent.com/kevinzhow/mili-tts/03ea40c0c4fb2c9403ba76f497219a663e96d35f/NOTICE",
+      "size": 1982,
+      "sha256": "15de23d279bfddf5c13e033e9de606f6fb657cf755ebf7ee004545136dc3545f"
+    },
+    "bin/suqing-4bb9cca9b5.gguf": {
+      "url": "https://kevinzhow.github.io/mili-tts/bin/suqing-4bb9cca9b5.gguf",
+      "size": 5054720,
+      "sha256": "4bb9cca9b5d9ebbce627920893adddd4f0a4cd34e7c550fa536871c3f342db2b"
+    },
+    "bin/yomi-7dc78a5d8e.gguf": {
+      "url": "https://kevinzhow.github.io/mili-tts/bin/yomi-7dc78a5d8e.gguf",
+      "size": 1969088,
+      "sha256": "7dc78a5d8e5f6b6b7859f724ca53c3cd6666f760fd0d9bf8d4330fc971e34476"
+    },
+    "bin/simd-a54f30ebb6.wasm": {
+      "url": "https://kevinzhow.github.io/mili-tts/bin/simd-a54f30ebb6.wasm",
+      "size": 3413575,
+      "sha256": "a54f30ebb635c4aa0968ab2d198093608f61a467e6a31ac51ce67e3a30f627b2"
+    },
+    "bin/simd-cd0c0c9bce.js": {
+      "url": "https://kevinzhow.github.io/mili-tts/bin/simd-cd0c0c9bce.js",
+      "size": 23505,
+      "sha256": "cd0c0c9bce400703b791926ff47cc1a012d59f7f794d54a66a713792c4329b08"
+    },
+    "bin/relaxed-6d92fa7ac1.wasm": {
+      "url": "https://kevinzhow.github.io/mili-tts/bin/relaxed-6d92fa7ac1.wasm",
+      "size": 3416704,
+      "sha256": "6d92fa7ac1800b3bfb946a6579dbf8684f485dd93ad284c18749be3bf7686a37"
+    },
+    "bin/relaxed-cd0c0c9bce.js": {
+      "url": "https://kevinzhow.github.io/mili-tts/bin/relaxed-cd0c0c9bce.js",
+      "size": 23505,
+      "sha256": "cd0c0c9bce400703b791926ff47cc1a012d59f7f794d54a66a713792c4329b08"
+    }
+  },
+  "catalog": {
+    "yomi": {
+      "name": "bin/yomi-7dc78a5d8e.gguf",
+      "size": 1969088
+    },
+    "voices": [
+      {
+        "voice": "suqing",
+        "who": 0,
+        "file": {
+          "name": "bin/suqing-4bb9cca9b5.gguf",
+          "size": 5054720
+        }
+      }
+    ],
+    "simd": {
+      "wasm": {
+        "name": "bin/simd-a54f30ebb6.wasm",
+        "size": 3413575
+      },
+      "glue": "bin/simd-cd0c0c9bce.js"
+    },
+    "relaxed": {
+      "wasm": {
+        "name": "bin/relaxed-6d92fa7ac1.wasm",
+        "size": 3416704
+      },
+      "glue": "bin/relaxed-cd0c0c9bce.js"
+    }
+  }
+}

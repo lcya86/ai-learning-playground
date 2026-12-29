@@ -68,32 +68,47 @@ test("evidence gates conclusions and hidden values only become public after obse
   assert.deepEqual(solveWorld(world, observed.state), [1, 2]);
 });
 
-test("Pi-generated world reaches the interface without leaking initial hidden values", async () => {
+test("Pi-generated world obeys reach, evidence, undo and existing completion rules", async () => {
   const runtime = configurePi();
-  const app = createPlayground(runtime.generate, 8000, runtime.discover);
+  let now = 0;
+  const app = createPlayground(runtime.generate, 8000, runtime.discover, { now: () => now });
   const { id } = app.open();
   let count = 0;
-  const move = (type: string, payload?: unknown) => app.action(id, { actionId: `world-${++count}`, revision: app.read(id).revision, type, payload });
+  const send = (type: string, payload?: unknown, binding = {}) => app.action(id, {
+    actionId: `world-${++count}`, revision: app.read(id).revision, type, payload, ...binding,
+  });
+  const scene = () => app.read(id).challenge!.scene!;
   const tick = () => new Promise(resolve => setImmediate(resolve));
-  move("explore", "太空站需要一个带预算和证据的模拟");
+  const act = (index: number) => send("world_action", index, { sceneId: scene().sceneId, expectedMoveSeq: scene().motion.seq });
+  const walk = (index: number) => {
+    const current = scene();
+    const station = current.stations.find(item => item.id === current.actionBindings[index].stationId)!;
+    const travel = app.walk(id, { sceneId: current.sceneId, seq: current.motion.seq + 1, to: station.use[0] });
+    now += travel.remainingMs;
+  };
+  send("explore", "太空站需要一个带预算和证据的模拟");
   await tick();
   assert.equal(app.read(id).state, "directions");
-  move("pick", 0);
-  move("confirm");
+  send("pick", 0);
+  send("confirm");
   await tick();
-  move("start");
+  send("start", { sceneId: scene().sceneId, mode: "basic" });
   const publicState = () => app.read(id).challenge?.activity;
   const first = publicState();
   assert.ok(first?.kind === "world");
   assert.equal(first.view.facts[4].value, null);
   assert.ok(!("facts" in first) && !("goals" in first));
-  move("world_action", 1);
+  assert.throws(() => act(1), { code: "MOVE_CLOSER" });
+  walk(1);
+  act(1);
   assert.match(app.read(id).feedback ?? "", /证据/);
-  move("world_action", 0);
-  move("undo");
+  walk(0);
+  act(0);
+  send("undo");
   const undone = publicState();
   assert.ok(undone?.kind === "world");
   assert.equal(undone.view.facts[4].value, null);
-  for (const index of [0, 1, 2]) move("world_action", index);
+  for (const index of [0, 1, 2]) { walk(index); act(index); }
   assert.equal(app.read(id).state, "completed");
+  assert.deepEqual(scene().motion.cell, [7, 4]);
 });
