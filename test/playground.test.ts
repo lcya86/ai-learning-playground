@@ -4,6 +4,7 @@ import { compose, validate } from "../src/rules.ts";
 import { createPlayground } from "../src/playground.ts";
 import { configurePi } from "../src/pi.ts";
 import { fixtureDiscovery, readDiscovery } from "../src/discovery.ts";
+import { findOrder, readActivity } from "../src/activities.ts";
 import type { Clues, Proposal } from "../src/rules.ts";
 
 const sign: Clues = { intent: "exit", group: 2, reserve: 0 };
@@ -134,16 +135,25 @@ test("Pi discovers different scenes before the user confirms a rule-backed chall
   space.move("another");
   await tick();
   assert.notDeepEqual(space.read().directions?.options, initial);
-  assert.match(space.read().directions?.options[1] ?? "", /留一份/);
+  assert.match(space.read().directions?.options[1] ?? "", /按线索/);
   space.move("pick", 1);
-  assert.match(space.read().intent ?? "", /能量电池/);
+  assert.match(space.read().intent ?? "", /太空站.*按线索/);
   assert.equal(space.read().challenge, undefined);
   space.move("reconsider");
   assert.equal(space.read().state, "directions");
   space.move("pick", 1);
   space.move("confirm");
   await tick();
-  assert.match(space.read().challenge?.goal ?? "", /太空站.*能量电池.*留 1 份/);
+  assert.match(space.read().challenge?.goal ?? "", /太空站.*合适的位置/);
+  space.move("start");
+  space.move("pair", { item: 0, target: 0 });
+  assert.equal(space.read().challenge?.matches?.length, 0);
+  space.move("pair", { item: 0, target: 1 });
+  space.move("undo");
+  assert.equal(space.read().challenge?.matches?.length, 0);
+  space.move("pair", { item: 1, target: 0 });
+  space.move("pair", { item: 0, target: 1 });
+  assert.equal(space.read().state, "completed");
 });
 
 test("unsafe idea or expired discovery never produces clickable directions", async () => {
@@ -169,4 +179,36 @@ test("another round must change a task rule, not just reskin or reorder the same
   assert.ok(readDiscovery(input, replacement));
   const third = { idea: "宠物店", previous: replacement.options };
   assert.ok(readDiscovery(third, fixtureDiscovery(third)));
+});
+
+test("sequence checks preconditions but accepts more than one valid route", async () => {
+  for (const order of [[3, 0, 1, 2], [0, 1, 3, 2]]) {
+    const runtime = configurePi();
+    const app = client(createPlayground(runtime.generate, 8000, runtime.discover));
+    app.move("explore", "我想修太空站");
+    await tick();
+    app.move("another");
+    await tick();
+    app.move("pick", 0);
+    app.move("confirm");
+    await tick();
+    app.move("start");
+    app.move("step", 2);
+    assert.match(app.read().feedback ?? "", /先完成/);
+    assert.deepEqual(app.read().challenge?.stepsDone, []);
+    for (const index of order) app.move("step", index);
+    assert.equal(app.read().state, "completed");
+  }
+});
+
+test("a cyclic plan or impossible match is rejected; asking for clarification is allowed", () => {
+  const text = (value: unknown, max: number): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
+  const cyclic = { kind: "sequence" as const, title: "修理灯", steps: ["检查灯", "换电源", "测试"],
+    dependencies: [{ before: 0, after: 1 }, { before: 1, after: 2 }, { before: 2, after: 0 }] };
+  assert.equal(findOrder(cyclic), null);
+  assert.equal(readActivity("sequence", cyclic, text), null);
+  assert.equal(readActivity("match", { title: "归类物品",
+    items: [{ label: "甲", trait: "圆" }, { label: "乙", trait: "方" }],
+    targets: [{ label: "一", trait: "圆" }, { label: "二", trait: "三角" }] }, text), null);
+  assert.deepEqual(readDiscovery({ idea: "虚构想法" }, { question: "你想先处理哪一步？", options: [] })?.options, []);
 });

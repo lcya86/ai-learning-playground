@@ -9,6 +9,8 @@ let interaction = 0;
 let busy = false;
 let pollTimer;
 let draftIdea = "";
+let draftDetail = "";
+let pickedItem;
 
 async function request(path, body) {
   const response = await fetch(path, body === undefined ? {} : {
@@ -98,7 +100,7 @@ async function move(type, payload) {
     const next = await request(`/v1/sessions/${id}/actions`, { actionId: crypto.randomUUID(), revision, type, payload });
     if (marker !== interaction) return;
     busy = false;
-    if (type === "change") draftIdea = "";
+    if (type === "change") { draftIdea = ""; draftDetail = ""; }
     accept(next, marker);
   } catch (error) {
     if (marker !== interaction) return;
@@ -118,6 +120,8 @@ async function move(type, payload) {
 async function start() {
   const marker = ++interaction;
   draftIdea = "";
+  draftDetail = "";
+  pickedItem = undefined;
   try {
     const snapshot = await request("/v1/sessions", {});
     if (marker !== interaction) return;
@@ -138,6 +142,8 @@ function stop() {
   ++interaction;
   busy = false;
   draftIdea = "";
+  draftDetail = "";
+  pickedItem = undefined;
   silence();
   clearTimeout(pollTimer);
   session = { id, state: "ended" };
@@ -171,25 +177,103 @@ function renderAsking() {
 function renderDirections() {
   const directions = session.directions;
   title.textContent = directions.question;
-  message.textContent = "选一件想试的事，也可以让我再想想。";
+  message.textContent = directions.options.length
+    ? "选一件想试的事，也可以补充你的想法。"
+    : "这次我没找到合适的玩法。可以说说你想先处理哪件事。";
   const row = group("options");
   directions.options.forEach((option, index) => {
     button(row, option, () => move("pick", index), { className: "option", icon: index === 0 ? "✦" : "✧" });
   });
   const actions = group();
-  button(actions, "都不是，再想一组", () => move("another"));
+  if (directions.options.length) button(actions, "都不是，再想一组", () => move("another"));
   button(actions, "我想说个新想法", () => move("change"));
   button(actions, "听问题和选项", () => listen(`${directions.question}${directions.options.join("。")}。`));
+  const input = make("input", { className: "idea-input" });
+  input.id = "detail";
+  input.setAttribute("aria-label", "补充一个虚构线索");
+  input.placeholder = "可以补充一句，例如：是灯不亮了";
+  input.value = draftDetail;
+  input.maxLength = 72;
+  input.addEventListener("input", () => { draftDetail = input.value; });
+  const clarify = () => {
+    if (!draftDetail.trim()) { input.focus(); return; }
+    move("clarify", draftDetail);
+  };
+  input.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.isComposing) clarify();
+  });
+  controls.append(input);
+  button(group(), "用这个线索再想想", clarify);
+}
+
+function renderActivity(task) {
+  const activity = task.activity;
+  title.textContent = activity.title;
+  if (activity.kind === "world") {
+    const { facts, actions, invariants, goals } = activity.view;
+    const resources = group("state-grid");
+    for (const fact of facts) {
+      const card = make("div", { className: "state-card" });
+      card.append(make("span", { text: fact.label, className: "caption" }),
+        make("strong", { text: fact.value === null ? "还没观察" : `${fact.value} / ${fact.max}` }));
+      resources.append(card);
+    }
+    const rules = make("ul", { className: "task-rules" });
+    rules.append(make("li", { text: `目标：${goals.join("；或者 ")}` }));
+    for (const invariant of invariants) rules.append(make("li", { text: `一直要遵守：${invariant}` }));
+    controls.append(rules);
+    const row = group("options");
+    actions.forEach((action, index) => {
+      const previews = [...action.effects, ...action.observes.map(label => `可观察：${label}`)];
+      button(row, [action.label, ...previews].join(" · "), () => move("world_action", index), { className: "option" });
+    });
+  } else if (activity.kind === "sequence") {
+    const rules = make("ul", { className: "task-rules" });
+    for (const { before, after } of activity.dependencies) {
+      rules.append(make("li", { text: `先「${activity.steps[before]}」，才能「${activity.steps[after]}」。` }));
+    }
+    controls.append(rules);
+    const row = group("options");
+    for (let index = activity.steps.length - 1; index >= 0; index--) {
+      const done = task.stepsDone.includes(index);
+      button(row, `${activity.steps[index]}${done ? " · 已完成" : ""}`, () => move("step", index),
+        { className: "option", disabled: done });
+    }
+  } else {
+    controls.append(make("p", { text: "先选一个物品，再选它要去的位置。", className: "caption" }));
+    const items = group("options");
+    activity.items.forEach((card, item) => {
+      const matched = task.matches.some(pair => pair.item === item);
+      const node = button(items, `${card.label} · ${card.trait}${matched ? " · 已放好" : ""}`, () => {
+        pickedItem = item;
+        render();
+      }, { className: pickedItem === item ? "option primary" : "option", disabled: matched });
+      node.setAttribute("aria-pressed", String(pickedItem === item));
+    });
+    const targets = group("options");
+    activity.targets.forEach((card, target) => {
+      const pair = task.matches.find(match => match.target === target);
+      button(targets, `${card.label} · ${card.trait}${pair ? ` · 已放${activity.items[pair.item].label}` : ""}`, () => {
+        const item = pickedItem;
+        pickedItem = undefined;
+        move("pair", { item, target });
+      }, { className: "option", disabled: pickedItem === undefined || Boolean(pair) });
+    });
+  }
+  button(group(), "撤销一步", () => { pickedItem = undefined; move("undo"); });
 }
 
 function renderPlaying() {
   const task = session.challenge;
   title.textContent = task.family === "sign" ? "选一扇门" : `还剩 ${task.remaining} ${task.unit}${task.item}`;
   message.textContent = session.feedback || task.goal;
-  const row = group("options");
-  if (task.family === "sign") {
+  if (task.family === "activity") {
+    renderActivity(task);
+  } else if (task.family === "sign") {
+    const row = group("options");
     task.doors.forEach(door => button(row, choices[door], () => move("choose", door), { className: "option", icon: "🚪" }));
   } else {
+    const row = group("options");
     task.counts.forEach((count, index) => button(row, `第 ${index + 1} 位 · ${count} ${task.unit}`, () => move("give", index), { className: "option", icon: "○", disabled: task.remaining === 0 }));
     const actions = group();
     button(actions, "检查分得对不对", () => move("check"), { className: "primary" });
@@ -200,7 +284,7 @@ function renderPlaying() {
   button(actions, "给我一点提示", () => move("hint"));
   button(actions, "听一听", () => listen(session.hint || session.feedback || task.goal));
   button(actions, "结束本题并看讲解", () => move("explain"));
-  button(actions, "换个方向", () => move("change"));
+  button(actions, "换个方向", () => { pickedItem = undefined; move("change"); });
 }
 
 function render() {
