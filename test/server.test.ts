@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { setTimeout } from "node:timers/promises";
 import { createPlaygroundServer } from "../src/server.ts";
 
-test("loopback API serves a complete Pi-backed preview without microphone access", async () => {
+test("loopback API serves a complete Pi-backed preview and same-origin ASR assets", async () => {
   const server = createPlaygroundServer();
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -17,8 +17,15 @@ test("loopback API serves a complete Pi-backed preview without microphone access
     });
     const home = await fetch(base);
     assert.equal(home.status, 200);
-    assert.match(home.headers.get("permissions-policy") ?? "", /microphone=\(\)/);
+    assert.equal(home.headers.get("permissions-policy"), "microphone=(self), camera=()");
+    assert.doesNotMatch(home.headers.get("content-security-policy") ?? "", /wasm-unsafe-eval/);
     assert.match(await home.text(), /AI 学习游乐场/);
+    const worker = await fetch(`${base}/asr/worker.js`);
+    assert.equal(worker.status, 200);
+    assert.match(worker.headers.get("content-security-policy") ?? "", /'wasm-unsafe-eval'/);
+    await worker.text();
+    assert.equal((await fetch(`${base}/asr/model/unknown`)).status, 404);
+    assert.equal((await fetch(`${base}/asr/worker.js`, { headers: { Origin: "https://elsewhere.example" } })).status, 403);
     assert.equal((await post("/v1/sessions", {}, { Origin: "https://elsewhere.example" })).status, 403);
     const response = await post("/v1/sessions", {});
     assert.equal(response.status, 201);

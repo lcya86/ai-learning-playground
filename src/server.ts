@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { configurePi } from "./pi.ts";
 import { createPlayground, PlaygroundError } from "./playground.ts";
 import { createArtService, openAIImages } from "./scene-art.ts";
+import { serveAsrAsset } from "../examples/local-asr/serve-assets.mjs";
 import mili from "./mili-assets.json" with { type: "json" };
 
 const assets = new Map([
@@ -12,6 +13,7 @@ const assets = new Map([
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
   ["/scene.js", ["scene.js", "text/javascript; charset=utf-8"]],
   ["/narrator.js", ["narrator.js", "text/javascript; charset=utf-8"]],
+  ["/recognition.js", ["recognition.js", "text/javascript; charset=utf-8"]],
   ["/project.js", ["project.js", "text/javascript; charset=utf-8"]],
   ["/styles.css", ["styles.css", "text/css; charset=utf-8"]],
 ]);
@@ -41,7 +43,7 @@ export function createPlaygroundServer(runtime = configurePi(), art = createArtS
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("X-Content-Type-Options", "nosniff");
     response.setHeader("Content-Security-Policy", appCsp);
-    response.setHeader("Permissions-Policy", "microphone=(), camera=()");
+    response.setHeader("Permissions-Policy", "microphone=(self), camera=()");
     const send = (status: number, body: unknown) => {
       response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
       response.end(JSON.stringify(body));
@@ -53,6 +55,7 @@ export function createPlaygroundServer(runtime = configurePi(), art = createArtS
       }
       const url = new URL(request.url ?? "/", `http://${host}`);
       const { pathname } = url;
+      if (request.method === "GET" && await serveAsrAsset(pathname, response)) return;
       if (request.method === "GET" && pathname.startsWith(miliRoot)) {
         const name = pathname.slice(miliRoot.length);
         if (name === "files.json") { send(200, mili.catalog); return; }

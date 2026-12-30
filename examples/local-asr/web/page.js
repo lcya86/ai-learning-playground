@@ -7,7 +7,7 @@ const finish = document.querySelector("#finish");
 const cancel = document.querySelector("#cancel");
 const canRecord = window.isSecureContext && !!navigator.mediaDevices?.getUserMedia && !!window.AudioWorkletNode;
 const maxCaptureMs = 8000;
-const worker = new Worker("/worker.js", { type: "module", name: "local-asr" });
+const worker = new Worker("/asr/worker.js", { type: "module", name: "local-asr" });
 let ready = false;
 let active;
 let serial = 0;
@@ -59,7 +59,7 @@ async function record() {
       audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
     if (active !== run) { release(run); return; }
-    await run.context.audioWorklet.addModule("/pcm-worklet.js");
+    await run.context.audioWorklet.addModule("/asr/pcm-worklet.js");
     await resumed;
     if (active !== run) { release(run); return; }
 

@@ -1,5 +1,6 @@
 import { mountScene } from "/scene.js";
 import { createNarrator } from "/narrator.js";
+import { createRecognition } from "/recognition.js";
 
 const title = document.querySelector("#title");
 const message = document.querySelector("#message");
@@ -8,6 +9,8 @@ const sceneHost = document.querySelector("#scene");
 const stopButton = document.querySelector("#stop");
 const mode = document.querySelector("#mode");
 const speechStatus = document.querySelector("#speech-status");
+const voiceTranscript = document.querySelector("#voice-transcript");
+const recognition = createRecognition();
 const { listen, stop: silence } = createNarrator(text => {
   if (speechStatus.textContent !== text) speechStatus.textContent = text;
 });
@@ -16,8 +19,7 @@ let session;
 let interaction = 0;
 let busy = false;
 let pollTimer;
-let draftIdea = "";
-let draftDetail = "";
+let submittedVoice = "";
 let pickedItem;
 let sceneUI;
 let sceneUIId;
@@ -84,6 +86,9 @@ async function poll(marker, id) {
 
 async function move(type, payload, binding = {}) {
   if (busy || !session || session.state === "ended") return;
+  recognition.cancel();
+  submittedVoice = type === "explore" || type === "clarify" ? payload : "";
+  showVoice(submittedVoice);
   silence();
   clearTimeout(pollTimer);
   const marker = ++interaction;
@@ -99,7 +104,6 @@ async function move(type, payload, binding = {}) {
     });
     if (marker !== interaction) return;
     busy = false;
-    if (type === "change") { draftIdea = ""; draftDetail = ""; }
     accept(next, marker);
   } catch (error) {
     if (marker !== interaction) return;
@@ -111,7 +115,7 @@ async function move(type, payload, binding = {}) {
     }
     render();
     message.textContent = {
-      INVALID_IDEA: "请用一句简短的虚构想法，不要写联系方式或其他个人信息。",
+      INVALID_IDEA: "请说一句简短的虚构想法，避免透露联系方式或其他个人信息。",
       MOVE_CLOSER: "先走到道具旁，等角色停下再操作。",
       ACTION_LIMIT: "这次体验的操作额度已用完。可以退出后重新开始。",
     }[error.message] ?? "刚才没能完成这一步。可以再试，也可以退出。";
@@ -120,8 +124,7 @@ async function move(type, payload, binding = {}) {
 
 async function start() {
   const marker = ++interaction;
-  draftIdea = "";
-  draftDetail = "";
+  submittedVoice = "";
   pickedItem = undefined;
   try {
     const snapshot = await request("/v1/sessions", {});
@@ -142,8 +145,7 @@ function stop() {
   const id = session.id;
   ++interaction;
   busy = false;
-  draftIdea = "";
-  draftDetail = "";
+  submittedVoice = "";
   pickedItem = undefined;
   silence();
   clearTimeout(pollTimer);
@@ -154,25 +156,68 @@ function stop() {
 
 const choices = { enter: "入口", exit: "出口" };
 
+function showVoice(text) {
+  voiceTranscript.textContent = text;
+  voiceTranscript.hidden = !text;
+}
+
+function addVoiceInput(action) {
+  const row = group();
+  const status = make("p", {
+    className: "caption voice-status",
+    text: recognition.supported ? "说完停一下，文字会自动发送。" : "此浏览器无法使用本地语音输入。",
+  });
+  status.setAttribute("role", "status");
+  const start = button(row, "语音输入", () => {
+    silence();
+    showVoice("");
+    start.disabled = true;
+    cancel.hidden = false;
+    void recognition.record(({ type, text }) => {
+      if (type === "partial") { showVoice(text); return; }
+      status.textContent = {
+        loading: "正在载入本地语音模型…",
+        permission: "等待麦克风授权…",
+        recording: "正在听…说完停一下就会发送。",
+        text: text ? "正在发送…" : "没有听到可识别的文字，请再试一次。",
+        unavailable: "本地语音模型无法加载，请检查安装。",
+        microphone: "麦克风不可用，请检查浏览器权限。",
+        error: "转写失败，请再试一次。",
+        limit: "这段录音已到 15 秒，请试着说短一点。",
+      }[type];
+      if (["loading", "permission", "recording"].includes(type)) return;
+      cancel.hidden = true;
+      if (type === "text" && text) {
+        void move(action, text);
+      } else {
+        showVoice("");
+        start.disabled = false;
+      }
+    });
+  }, { className: "primary", disabled: !recognition.supported });
+  function cancelRecording() {
+    if (!recognition.cancel()) return;
+    showVoice(submittedVoice);
+    status.textContent = "已取消录音。";
+    cancel.hidden = true;
+    start.disabled = false;
+  }
+  const cancel = button(row, "取消录音", cancelRecording);
+  cancel.hidden = true;
+  controls.append(status);
+  return cancelRecording;
+}
+
 function renderAsking() {
   title.textContent = "今天你想做什么？";
   message.textContent = "说一个想探索的故事或地方，我们从你的想法出发。";
-  const label = make("label", { text: "输入一个虚构想法（成人演示）", className: "caption" });
-  label.htmlFor = "idea";
-  const input = make("input", { className: "idea-input" });
-  input.id = "idea";
-  input.maxLength = 72;
-  input.placeholder = "例如：我想帮宇航员修好太空站";
-  input.value = draftIdea;
-  input.addEventListener("input", () => { draftIdea = input.value; });
-  input.addEventListener("keydown", event => {
-    if (event.key === "Enter" && !event.isComposing) move("explore", draftIdea);
-  });
-  controls.append(label, input);
+  const cancelRecording = addVoiceInput("explore");
   const row = group();
-  button(row, "从这个想法开始", () => move("explore", draftIdea), { className: "primary" });
   button(row, "还没想好，给我点灵感", () => move("explore", ""));
-  button(row, "听一听", () => listen("今天你想做什么？如果还没想好，也可以请我给你一点灵感。"));
+  button(row, "听一听", () => {
+    cancelRecording();
+    listen("今天你想做什么？如果还没想好，也可以请我给你一点灵感。");
+  });
 }
 
 function renderDirections() {
@@ -185,26 +230,14 @@ function renderDirections() {
   directions.options.forEach((option, index) => {
     button(row, option, () => move("pick", index), { className: "option", icon: index === 0 ? "✦" : "✧" });
   });
+  const cancelRecording = addVoiceInput("clarify");
   const actions = group();
   if (directions.options.length) button(actions, "都不是，再想一组", () => move("another"));
   button(actions, "我想说个新想法", () => move("change"));
-  button(actions, "听问题和选项", () => listen(`${directions.question}${directions.options.join("。")}。`));
-  const input = make("input", { className: "idea-input" });
-  input.id = "detail";
-  input.setAttribute("aria-label", "补充一个虚构线索");
-  input.placeholder = "可以补充一句，例如：是灯不亮了";
-  input.value = draftDetail;
-  input.maxLength = 72;
-  input.addEventListener("input", () => { draftDetail = input.value; });
-  const clarify = () => {
-    if (!draftDetail.trim()) { input.focus(); return; }
-    move("clarify", draftDetail);
-  };
-  input.addEventListener("keydown", event => {
-    if (event.key === "Enter" && !event.isComposing) clarify();
+  button(actions, "听问题和选项", () => {
+    cancelRecording();
+    listen(`${directions.question}${directions.options.join("。")}。`);
   });
-  controls.append(input);
-  button(group(), "用这个线索再想想", clarify);
 }
 
 function renderScenePreview(task) {
@@ -355,6 +388,8 @@ function renderPlaying() {
 }
 
 function render() {
+  recognition.cancel();
+  showVoice(submittedVoice);
   previewRead++;
   clearTimeout(previewTimer);
   renderScene();
