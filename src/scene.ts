@@ -2,6 +2,7 @@ import { inGrid, pathsFrom } from "./navigation.ts";
 import type { Cell } from "./navigation.ts";
 import type { Scene } from "./rules.ts";
 import type { World } from "./world.ts";
+import { themes } from "../web/scene-palette.js";
 
 export type StationKind = "console" | "probe" | "rack" | "lamp" | "can" | "plant";
 type Station = { id: string; assetId: string; label: string; kind: StationKind; at: Cell; use: Cell[] };
@@ -12,7 +13,7 @@ export type SceneMap = {
   actionBindings: { actionIndex: number; stationId: string }[];
   visualBindings: VisualBinding[];
 };
-export type ArtSpec = { id: string; purpose: "background" | "prop"; prompt: string };
+export type ArtSpec = { id: string; purpose: "background" | "character" | "prop"; prompt: string };
 
 type StationSpec = { action: string; id: string; kind: StationKind; label: string; at: Cell; use: Cell;
   visuals: [label: string, display: VisualBinding["display"]][] };
@@ -25,6 +26,11 @@ const garden: StationSpec[] = [
   { action: "检查土壤", id: "probe", label: "湿度检测台", kind: "probe", at: [1, 1], use: [1, 2], visuals: [] },
   { action: "给花盆浇水", id: "can", label: "浇水台", kind: "can", at: [7, 1], use: [7, 2], visuals: [["剩余水量", "count"]] },
   { action: "观察幼苗", id: "plant", label: "育苗盆", kind: "plant", at: [8, 4], use: [7, 4], visuals: [["当前土壤湿度", "wet"], ["已观察幼苗", "bloom"]] },
+];
+const workshop: StationSpec[] = [
+  { action: "检查旧电池", id: "meter", label: "电压表", kind: "probe", at: [0, 2], use: [1, 2], visuals: [] },
+  { action: "装上备用电池", id: "parts", label: "备件架", kind: "rack", at: [5, 0], use: [5, 1], visuals: [["库存电池", "count"], ["已装电池", "installed"]] },
+  { action: "点亮照明灯", id: "worklight", label: "工作灯", kind: "lamp", at: [8, 4], use: [7, 4], visuals: [["灯光", "light"]] },
 ];
 
 export function validScene(scene: SceneMap, world: World) {
@@ -44,8 +50,8 @@ export function validScene(scene: SceneMap, world: World) {
 
 export function createScene(sceneId: string, story: Scene, world: World): SceneMap {
   const theme = /太空|飞船|星球|宇宙/.test(story.place) ? "space" : /花园|温室|农场|森林|苗/.test(story.place) ? "garden" : "workshop";
-  const base = { version: 1 as const, sceneId, place: story.place, theme, size: [9, 7] as Cell, spawn: [4, 6] as Cell };
-  const table = theme === "space" ? space : theme === "garden" ? garden : [];
+  const base = { version: 1, sceneId, place: story.place, theme, size: [9, 7], spawn: [4, 6] } as const;
+  const table = theme === "space" ? space : theme === "garden" ? garden : workshop;
   const matched = table.length === world.actions.length && table.every(spec => world.actions.some(action => action.label === spec.action));
   const generic = world.actions.map((action, index): StationSpec => {
     const x = [0, 2, 4, 6, 8][index % 5];
@@ -70,11 +76,12 @@ export function createScene(sceneId: string, story: Scene, world: World): SceneM
 }
 
 export function artSpecs(scene: SceneMap, story: Scene): ArtSpec[] {
-  const palette = scene.theme === "space" ? "midnight indigo, teal and amber" : scene.theme === "garden" ? "forest green, honey and terracotta" : "deep cobalt, mint and brass";
-  const style = `Playful hand-painted miniature diorama for a gentle educational game, fixed elevated isometric camera, soft light from upper left, ${palette}. No writing, numbers, instructions, logos, people or UI.`;
+  const theme = themes[scene.theme];
+  const style = `Original modern 16-bit pixel art for a small educational game. Coarse deliberate square pixel clusters, 2:1 isometric projection, hard edges, three-tone materials, key light from upper left. Shared theme palette: ${theme.colors.join(", ")}. No vector outlines, soft gradients, text, logos or UI.`;
   return [
-    { id: "background", purpose: "background", prompt: `${style} Wide atmospheric backdrop for the place named 「${story.place}」. Keep the middle and bottom clear, with detail only around the outer edges and far distance. No stage, grid, walls or interactive objects in the foreground.` },
+    { id: "background", purpose: "background", prompt: `${style} Wide 320×192-style landscape for 「${story.place}」: ${theme.backdrop}. Keep the middle and bottom clear for the gameplay platform. No characters, stage, grid, or foreground interactive objects.` },
+    { id: "avatar", purpose: "character", prompt: `${style} One playable sprite for 「${story.actor}」 in 「${story.place}」: ${theme.character}. Single full body, head and both feet visible, three-quarter view facing screen-right, strong silhouette legible at 22×27 pixels. Center over transparent background. No floor, shadow, border or other characters.` },
     ...scene.stations.slice(0, 3).map(station => ({ id: station.assetId, purpose: "prop" as const,
-      prompt: `${style} One isolated object for the item or station named 「${station.label}」 in 「${story.place}」. It is a single compact ${station.kind === "console" ? "workbench" : station.kind}. Whole object centered with base resting on a level plane; transparent background. No floor tile, emitted glow or status indicators.` })),
+      prompt: `${style} One compact ${station.kind === "console" ? "workbench" : station.kind} for 「${station.label}」 in 「${story.place}」. Clear silhouette at 30×33 pixels. Whole object centered with base resting on a level plane and transparent background. No floor, shadow, light effects or status indicators.` })),
   ];
 }

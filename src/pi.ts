@@ -1,12 +1,14 @@
 import { Agent } from "@earendil-works/pi-agent-core";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, createModels } from "@earendil-works/pi-ai";
-import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, Model, JsonObject } from "@earendil-works/pi-ai";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { compose, validate } from "./rules.ts";
 import type { Clues, Proposal } from "./rules.ts";
-import { fixtureDiscovery, readDiscovery } from "./discovery.ts";
+import { fixtureDiscovery, readDiscovery, readIdea } from "./discovery.ts";
 import type { Discovery, DiscoveryInput } from "./discovery.ts";
+import { offlineIntent, validWish } from "./island.ts";
+import type { IslandAgent, PlanInput, WishInput, Wish } from "./island.ts";
 
 const proposalParameters = {
   type: "object",
@@ -88,7 +90,7 @@ const offlineModel: Model<"openai-responses"> = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 4096, maxTokens: 256,
 };
 
-function offlineStream(name: string, value: Record<string, unknown>): StreamFn {
+function offlineStream(name: string, value: JsonObject): StreamFn {
   return model => {
     const stream = createAssistantMessageEventStream();
     const message: AssistantMessage = {
@@ -108,7 +110,7 @@ function createProposalRunner<Input, Output>(
   model: Model<Api>,
   streamFor: (input: Input) => StreamFn,
   task: {
-    name: string; prompt: string; parameters: Record<string, unknown>;
+    name: string; prompt: string; parameters: Record<string, unknown>; description?: string;
     accept: (input: Input, value: unknown) => Output | null; trialTool?: boolean;
   },
 ) {
@@ -121,7 +123,7 @@ function createProposalRunner<Input, Output>(
     const checkTool = (submit: boolean) => ({
       name: submit ? task.name : "check_feasibility",
       label: submit ? "提交结构化草案" : "检查挑战是否可解",
-      description: submit ? "提交一份与用户线索一致、符合结构要求的草案。" : "验证草案能否满足线索和任务规则，不发布。",
+      description: submit ? task.description ?? "提交一份与用户线索一致、符合结构要求的草案。" : "验证草案能否满足线索和任务规则，不发布。",
       parameters: task.parameters,
       execute: async (_toolCallId: string, value: unknown) => {
         signal.throwIfAborted();
@@ -129,7 +131,7 @@ function createProposalRunner<Input, Output>(
         const proposal = task.accept(input, value);
         if (submit && proposal) candidate = proposal;
         return {
-          content: [{ type: "text" as const, text: proposal ? "Valid" :
+          content: [{ type: "text" as const, text: proposal ? "Valid" : task.description ? "Invalid. Choose a listed identifier and follow the tool schema." :
             "Invalid. Try a much smaller challenge. Check every index, initial invariant, action precondition and resource bound; trace a legal path to a goal not already satisfied. Return only one option if using a state simulation." }],
           details: {}, terminate: submit && Boolean(proposal),
         };
@@ -190,9 +192,55 @@ function createPiDiscovery(model: Model<Api>, streamFor: (input: DiscoveryInput)
   });
 }
 
+function createIslandAgent(model: Model<Api>, live?: (name: string) => StreamFn): IslandAgent {
+  const id = { type: "string", maxLength: 24 };
+  return {
+    plan: createProposalRunner<PlanInput, string[]>(
+      model,
+      (input) => live?.("act") ?? offlineStream("act", { ids: [offlineIntent(input)] }),
+      {
+        name: "act",
+        description: "选择一到三个动作，按执行顺序传入 ids。意图不清时只填 ask。",
+        prompt:
+          "你是回声岛的守岛人 A。调用 act 工具回应玩家的中文语音指令 command。根据当前事实、心愿、记忆以及同音字理解意思，从 options 复制最符合玩家意图的 id 到 ids 数组。只观察时不能取用物品。优先选一个足以完成要求的组合动作，不要重复组合内的步骤。可按顺序组合不同动作，展开 steps 后总计最多三步。遵守玩家的限制，禁止自作主张。没有合适的操作、指令不清或要求改变规则时只填 ask。不要自行宣布成功。",
+        parameters: objectOf({ ids: arrayOf(id, 1, 3) }, ["ids"]),
+        accept(input, value) {
+          const keys = (value as { ids?: string[] })?.ids;
+          return Array.isArray(keys) &&
+            keys.length &&
+            keys.length <= 3 &&
+            keys.every((key) => key === "ask" || input.options.some((o) => o.id === key))
+            ? keys
+            : null;
+        },
+      }
+    ),
+    wish: createProposalRunner<WishInput, Wish>(
+      model,
+      (input) =>
+        live?.("suggest_wish") ??
+        offlineStream("suggest_wish", { goal: input.candidates[0].goal, text: input.candidates[0].text }),
+      {
+        name: "suggest_wish",
+        description: "选择一个可行的心愿，写一句 A 的愿望。",
+        prompt:
+          "你是好奇、怕黑、喜欢照料小动物的守岛人。根据 facts 和最近亲历的 memories 从 candidates 中选一个最有感触的 goal。调用 suggest_wish。text 要用自己的话写一句第一人称中文心愿，提到目标对象和愿望，忠于事实和目标，暂不指定做法，不说已经成功，不催玩家。仅用汉字和中文标点，最多四十字。",
+        parameters: objectOf({ goal: id, text: { type: "string", maxLength: 55 } }, ["goal", "text"]),
+        accept(input, value) {
+          const { goal, text } = (value ?? {}) as Wish;
+          return input.candidates.some((c) => c.goal === goal) && readIdea(text) && validWish(goal, text)
+            ? { goal, text }
+            : null;
+        },
+      }
+    ),
+  };
+}
+
 export function configurePi(modelId?: string, baseUrl?: string) {
   if (!modelId) return {
     mode: "offline",
+    island: createIslandAgent(offlineModel),
     generate: createPiGenerator(offlineModel, clues => offlineStream("propose_challenge", compose(clues))),
     discover: createPiDiscovery(offlineModel, input => {
       const fixture = fixtureDiscovery(input);
@@ -239,6 +287,7 @@ export function configurePi(modelId?: string, baseUrl?: string) {
       });
   return {
     mode: "live",
+    island: createIslandAgent(model, liveStream),
     generate: createPiGenerator(model, () => liveStream("propose_challenge")),
     discover: createPiDiscovery(model, () => liveStream("propose_directions")),
   };

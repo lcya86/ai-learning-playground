@@ -26,6 +26,12 @@ test("loopback API serves a complete Pi-backed preview and same-origin ASR asset
     await worker.text();
     assert.equal((await fetch(`${base}/asr/model/unknown`)).status, 404);
     assert.equal((await fetch(`${base}/asr/worker.js`, { headers: { Origin: "https://elsewhere.example" } })).status, 403);
+    for (const module of ["scene-palette", "scene-environment", "scene-objects"]) {
+      const script = await fetch(`${base}/${module}.js`);
+      assert.equal(script.status, 200);
+      assert.match(script.headers.get("content-type") ?? "", /text\/javascript/);
+      await script.text();
+    }
     assert.equal((await post("/v1/sessions", {}, { Origin: "https://elsewhere.example" })).status, 403);
     const response = await post("/v1/sessions", {});
     assert.equal(response.status, 201);

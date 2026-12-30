@@ -65,9 +65,12 @@ function ruleSignature(option: Clues) {
 
 export function fixtureDiscovery(input: DiscoveryInput): Discovery {
   const idea = input.idea + (input.detail ?? "");
-  const topic = /温室|幼苗|种植|浇水/.test(idea) ? "garden" : /飞船|太空|宇宙|机器人/.test(idea) ? "space" :
+  const topic = /温室|幼苗|种植|浇水/.test(idea) ? "garden" : /工坊|维修间|车间/.test(idea) ? "workshop" :
+    /飞船|太空|宇宙|机器人/.test(idea) ? "space" :
     /店|买|卖/.test(idea) ? "shop" : "park";
-  const scene = topic === "garden" ? { place: "温室", actor: "育苗伙伴", item: "小幼苗" } : topic === "space" ? { place: "太空站", actor: "机器伙伴", item: "能量电池" } :
+  const scene = topic === "garden" ? { place: "温室", actor: "育苗伙伴", item: "小幼苗" } :
+    topic === "workshop" ? { place: "维修工坊", actor: "修理师", item: "可充电电池" } :
+    topic === "space" ? { place: "太空站", actor: "机器伙伴", item: "能量电池" } :
     topic === "shop" ? { place: "宠物店", actor: "小帮手", item: "玩具" } :
     { place: "小岛营地", actor: "探险队员", item: "贴纸" };
   const alternate = input.previous?.some(option => option.intent === "activity" &&
@@ -96,7 +99,7 @@ export function fixtureDiscovery(input: DiscoveryInput): Discovery {
       },
     }] };
   }
-  if (topic === "space" && /预算|证据|模拟|状态/.test(idea) &&
+  if ((topic === "space" || topic === "workshop") && /预算|证据|模拟|状态/.test(idea) &&
     !input.previous?.some(option => option.intent === "activity" && option.activity.kind === "world")) {
     return { question: "你想看看维修时每一步会改变什么吗？", options: [{
       intent: "activity", scene, activity: {

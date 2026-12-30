@@ -402,8 +402,9 @@ export function createPlayground(generate: Generate, timeoutMs = 8000, discover:
             !Number.isInteger(payload) || payload < 0 || payload >= proposal.activity.steps.length || session.history.includes(payload)) {
             throw new PlaygroundError("INVALID_INPUT");
           }
-          const missing = missingPrerequisites(proposal.activity, session.history, payload);
-          if (missing.length) session.feedback = `这一步还不能做。先完成：${missing.map(index => proposal.activity.steps[index]).join("、")}。`;
+          const activity = proposal.activity;
+          const missing = missingPrerequisites(activity, session.history, payload);
+          if (missing.length) session.feedback = `这一步还不能做。先完成：${missing.map(index => activity.steps[index]).join("、")}。`;
           else {
             session.history.push(payload);
             session.feedback = `已完成「${proposal.activity.steps[payload]}」。`;

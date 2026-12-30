@@ -25,7 +25,7 @@ export function openAIImages(model?: string, apiKey?: string): GenerateImage | u
       method: "POST", redirect: "error", signal,
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model, prompt: spec.prompt, n: 1, size: dimensions(spec.purpose).join("x"), output_format: "png",
-        background: spec.purpose === "prop" ? "transparent" : "opaque", quality: "medium" }),
+        background: spec.purpose === "background" ? "opaque" : "transparent", quality: "medium" }),
     });
     if (!response.ok || !response.body) {
       await response.body?.cancel();

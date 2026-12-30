@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>回声岛 · A 的第一个心愿</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;place-items:center;background:#101826;color:#fff3cd;font:16px/1.6 system-ui,"PingFang SC",sans-serif}
+main{width:min(94%,960px);padding:16px 0}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:22px;letter-spacing:.12em;margin:0}
+small,footer{font-size:13px;color:#a2b9c6}
+header{padding-bottom:12px}
+article{background:#1c2b3f;box-shadow:0 0 0 2px #476178,0 6px #070e19}
+canvas{display:block;image-rendering:pixelated}
+#view{width:100%;background:#375579}
+section{padding:16px 22px 20px}
+#speaker{color:#ffce79;font-size:14px;font-weight:bold;letter-spacing:.06em}
+p{margin:2px 0 0;font-size:clamp(16px,2.1vw,21px);font-weight:500}
+#face{width:64px;flex:none;background:#2d4157;border:2px solid #506378}
+.row>div{flex:1}
+nav{display:flex;gap:10px;margin-top:16px}
+button{font:inherit;font-weight:600;cursor:pointer;color:#eef4df;border:2px solid #62858b;background:#2d4b5b;min-height:46px;padding:6px 12px;box-shadow:0 3px #101826;touch-action:manipulation}
+nav button{flex:1}
+button:hover,button:focus-visible{color:#17273b;background:#ffdc94;border-color:#fff0c0}
+button:active{transform:translateY(2px)}
+header button{font-size:14px;background:transparent;border-color:#3d5469;box-shadow:none}
+footer{margin-top:14px;flex-wrap:wrap}
+#facts{color:#93d5c6}
+@media(max-width:620px){nav{flex-direction:column;gap:8px}section{padding:14px}#face{width:48px}h1{font-size:19px}footer{gap:4px}small{display:block;font-size:12px}}
+</style>
+<main>
+<header><div><h1>回声岛</h1><small>第一幕　海上的问候</small></div><button id="reset">↶ 回到傍晚</button></header>
+<article>
+<canvas id="view" width="360" height="180" aria-label="傍晚的小岛。木屋在左，雏鸟和雾钟在右，潮池在下方，船在远海。"></canvas>
+<section>
+<div class="row"><canvas id="face" width="32" height="32" aria-hidden="true"></canvas><div aria-live="polite"><div id="speaker"></div><p id="line"></p></div></div>
+<nav aria-label="告诉 A 你的想法"></nav>
+</section>
+</article>
+<footer><span id="facts"></span><span>玩法推演 · 本地规则代演 A</span></footer>
+</main>
+<script>
+const $ = id => document.getElementById(id)
+const ctx = $('view').getContext('2d')
+let pen=ctx
+const ink='#212138', gold='#ffda82', cream='#fff0bd', red='#e95743'
+function box(x,y,w,h,c){pen.fillStyle=c;pen.fillRect(Math.round(x),Math.round(y),w,h)}
+function line(x,y,X,Y,c){
+  const n=Math.max(Math.abs(X-x),Math.abs(Y-y),1)
+  for(let i=0;i<=n;i++) box(x+(X-x)*i/n,y+(Y-y)*i/n,1,1,c)
+}
+function oval(x,y,w,h,c){
+  for(let i=-h;i<=h;i++){let r=Math.round(w*Math.sqrt(1-(i/h)**2));box(x-r,y+i,2*r+1,1,c)}
+}
+function glow(x,y){for(let i=3;i>0;i--)oval(x,y,i*5,i*4,'#ffb54324');box(x-2,y-2,5,5,cream)}
+function hero(x,y,step){
+  oval(x,y,8,2,'#28253780')
+  box(x-5,y-5,4,5+step,ink);box(x+1,y-5,4,5-step,ink)
+  box(x-6,y-12,12,9,ink);box(x-5,y-11,10,7,'#dd8236');box(x-3,y-10,8,5,gold)
+  box(x-9,y-9,4,3,ink);box(x-10,y-10,6,3,red);box(x-6,y-13,12,4,ink);box(x-5,y-12,11,3,red)
+  box(x-6,y-21,13,10,ink);box(x-5,y-20,11,8,'#854432');box(x-2,y-18,8,6,'#ffc28a')
+  box(x-1,y-17,1,3,ink);box(x+4,y-17,1,3,ink);box(x,y-14,2,1,'#f68e69')
+  box(x-8,y-21,18,3,ink);box(x-6,y-24,13,4,ink);box(x-4,y-26,9,3,ink)
+  box(x-4,y-25,9,5,'#f8963f');box(x-5,y-23,11,3,'#ffba49');box(x-7,y-21,16,2,gold)
+  box(x+1,y-24,3,1,cream)
+}
+pen=$('face').getContext('2d');hero(15,30,0);pen=ctx
+function tree(x,y,h){
+  oval(x,y,10,3,'#24384377');box(x-2,y-15,5,15,'#532f3e')
+  for(let j=0;j<3;j++)for(let i=0;i<h/2;i++){
+    let w=Math.floor(i*.55)+1,top=y-h+j*9+i
+    box(x-w,top,w*2+1,1,ink);box(x-w+1,top,w*2-1,1,['#1c4347','#205551','#287065'][j])
+    box(x-w+1,top,Math.ceil(w*.7),1,['#337d6b','#438d6d','#6ba365'][j])
+    if(i%4===0)box(x+w-3,top,3,1,'#142f41')
+  }
+}
+function cabin(x,y,bright){
+  oval(x+1,y-2,36,10,'#35324877')
+  box(x-24,y-35,49,36,ink);box(x-22,y-34,29,32,'#e79b62');box(x+7,y-34,16,32,'#9a4d45')
+  for(let i=0;i<6;i++){box(x-22,y-4-i*5,29,1,'#c17151');box(x+7,y-4-i*5,16,1,'#783b42')}
+  box(x+11,y-56,9,23,ink);box(x+12,y-55,6,21,'#99584b');box(x+10,y-57,10,3,'#ed9660')
+  for(let i=0;i<25;i++){
+    const l=x-9-i*.78, w=Math.ceil(i*1.56)
+    box(l-1,y-50+i,w+23,2,ink);box(l,y-50+i,w+1,1,'#ffb869')
+    box(l+w,y-50+i,20,1,i%6===0?'#833941':'#bc4842')
+    box(l+w,y-50+i,3,1,'#ff8351');box(l,y-50+i,2,1,'#ae4640')
+  }
+  box(x-2,y-20,9,19,ink);box(x,y-18,5,16,'#693843');box(x+3,y-10,1,2,gold)
+  box(x-20,y-21,15,14,ink);box(x-18,y-19,11,10,bright?gold:'#374762')
+  if(bright)glow(x-13,y-14)
+  box(x-13,y-19,1,10,'#9b5242');box(x-18,y-15,11,1,'#9b5242')
+  box(x-21,y-8,17,2,'#814143');box(x-4,y-1,13,3,'#f0b176')
+}
+function boat(x,y,flash){
+  oval(x,y+1,22,2,'#27304e88')
+  box(x-16,y-6,33,5,ink);box(x-12,y-2,22,3,ink);box(x-15,y-6,30,2,'#c05043')
+  box(x-9,y-14,15,8,ink);box(x-8,y-13,13,6,'#eab174')
+  box(x-6,y-12,4,4,'#39405a');box(x,y-12,4,4,'#39405a')
+  box(x-11,y-15,19,2,'#fdf0b8');box(x+9,y-21,2,15,ink);box(x+11,y-21,8,4,red)
+  if(flash)glow(x-12,y-10)
+}
+function sky(t){
+  for(const [y,c] of [[0,'#524f87'],[9,'#7363a1'],[19,'#9f719f'],[28,'#cc7990'],[36,'#f38b78'],[43,'#ffb173'],[50,'#ffd48d']])box(0,y,360,57-y,c)
+  oval(240,43,14,14,'#fff0ad')
+  for(const [x,y,w] of [[32,19,41],[178,33,48],[270,15,36],[71,26,25],[300,26,59],[5,38,52]]){
+    box(x,y,w,2,'#ee99a1');box(x+7,y-2,w-15,3,'#dd8aa2');box(x-4,y+2,w+11,1,'#ffc394')
+  }
+  for(let x=0;x<360;x++){
+    const h=Math.round(7+4*Math.cos(x*.077)+3*Math.sin(x*.21))
+    if(x<200||x>264)box(x,57-h,1,h,'#826082')
+    if(x<95||x>317)box(x,61-h,1,h,'#44496d')
+  }
+  for(const [y,c] of [[57,'#ba7c89'],[61,'#9b718c'],[69,'#726792'],[80,'#505d85'],[101,'#39577b'],[135,'#2f486c'],[160,'#243c5d']])box(0,y,360,180-y,c)
+  for(let i=0;i<280;i++){
+    let y=58+(i*71)%121,x=(i*113+Math.floor(t/450+i)%6)%360
+    box(x,y,2+i%10,1,i%3===0?'#f3d6a933':'#142b4a4d')
+  }
+  for(let i=0;i<30;i++)box(240+Math.round(Math.sin(i*34+t/1350)*i*.9)-7,57+i*2,i%13+3,1,i<10?'#ffda87':'#ffb87a88')
+}
+function island(){
+  for(let y=52;y<=153;y++){
+    let w=Math.round(117-Math.abs(y-103)*2.15+Math.sin(y*.22)*3)
+    const x=152-w
+    box(x-5,y+21,w*2+11,3,'#79b0b4')
+    box(x-3,y+19,w*2+7,3,ink)
+    box(x-2,y+13,w*2+5,7,'#603d4c')
+    box(x-2,y+6,w*2+5,8,Math.floor(x/8)%2?'#914e45':'#ac6048')
+    box(x-2,y+2,w*2+5,5,'#455039')
+    box(x-2,y,w*2+5,3,'#aabb5b')
+    box(x,y,w*2+1,1,y<98?'#779e56':'#6f9956')
+  }
+  for(let i=0;i<370;i++){
+    let x=42+i*47%222,y=54+i*67%96
+    if(Math.abs(x-152)+Math.abs(y-103)*2.15>107)continue
+    box(x,y,i%5+1,1,i%3?'#648348':'#a3b352')
+    if(i%9===0){box(x,y-2,1,3,'#426447');box(x-1,y-3,3,2,i%2?'#ffac67':'#ffe893')}
+  }
+  for(let x=98;x<248;x++){
+    let y=105+Math.round(Math.sin(x*.066)*5)
+    box(x,y,1,8,'#cf9358');box(x,y+1,1,5,'#e3b46d')
+    if(x%7===0)box(x,y+2,2,1,'#bd8356')
+  }
+  for(let i=0;i<14;i++){
+    let x=238+i*5,y=101+i*2
+    box(x,y,6,12,ink);box(x,y,5,9,'#b9704d');box(x,y,5,2,'#f0b473')
+    if(i%4===0){box(x+1,y+5,4,12,ink);box(x+1,y+4,4,3,'#ffbf78')}
+  }
+  for(const p of [[135,77,46],[163,76,53],[188,83,39],[65,105,44],[82,99,59],[146,84,35]])tree(...p)
+  oval(148,133,23,9,'#d39d61');oval(148,132,21,8,'#35566b');oval(148,133,19,6,'#48a69f')
+  for(let i=0;i<7;i++)box(134+i*4,132+i%4,4,1,'#97e0c2')
+  oval(169,124,10,5,'#4c5261');oval(169,122,9,4,'#939895')
+}
+const base=document.createElement('canvas')
+base.width=360;base.height=180;pen=base.getContext('2d');island();pen=ctx
+function paint(t){
+  sky(t);ctx.drawImage(base,0,0)
+  const blink=t%3500<180||t%3500>320&&t%3500<520
+  boat(296,76+Math.round(Math.sin(t/600)),blink)
+  cabin(110,103,s.lamp==='home'||s.flower)
+  for(let i=0;i<3;i++)oval(125+i*4,39-i*7-Math.floor(t/500)%4,i+2,i+2,'#ffdbbc77')
+  const bell=s.signal==='bell'&&blink?2:0
+  box(226,74,4,24,ink);box(210,73,22,4,ink);box(212,74,16,2,'#d69157')
+  box(214,77,2,4,ink);oval(215+bell,85,5,6,ink);oval(215+bell,85,4,5,'#ed9641')
+  box(209+bell,88,13,3,ink);box(210+bell,88,11,2,gold);box(214+bell,91,3,2,gold)
+  oval(194,93,10,4,'#593941');oval(194,91,9,3,'#d39455')
+  const by=s.awake?84:88
+  oval(194,by,6,4,ink);oval(194,by,5,3,cream);box(199,by,4,2,'#fe9449');box(195,by-1,s.awake?2:3,s.awake?2:1,ink)
+  if(s.awake){box(199,73,2,4,gold);box(199,78,2,1,gold)}
+  if(s.curtain){box(181,80,3,17,ink);box(181,78,23,4,'#d4b260');box(183,82,20,2,'#86633e')}
+  const flowerX=s.flower?97:81
+  box(flowerX,99,2,6,'#3b7542');glow(flowerX,98)
+  box(flowerX-3,104,8,3,'#a34f47')
+  if(s.lamp==='dock'){box(291,112,3,15,ink);box(288,109,9,9,ink);glow(292,113)}
+  if(s.signal==='mirror'){line(97,89,169,116,'#fff899');box(166,113,7,7,ink);box(167,114,5,5,cream);if(blink)line(169,116,284,66,cream)}
+  else if(s.seen||blink){box(143,129,5,1,cream);box(145,127,1,5,cream)}
+  if(s.signal){oval(316,135,9,3,red);box(314,124,3,12,ink);box(310,122,12,8,'#ffdf8b');box(311,125,9,2,ink);if(s.letter)box(310,118,9,5,'#fff4dd')}
+  const pos=travel(t)
+  hero(pos.x,pos.y,motion?Math.round(Math.sin(t/67)):0)
+  if(s.lamp==='hand')glow(pos.x+9,pos.y-7)
+  requestAnimationFrame(paint)
+}
+const places={home:[115,112],dock:[277,121],bell:[219,107],pool:[132,123],rock:[179,119],nest:[187,105],mail:[300,132],pier:[240,106]}
+let s,motion
+function travel(now){
+  if(!motion)return s.pos
+  const {from,x,y,start,duration,done}=motion
+  const f=Math.max(0,Math.min(1,(now-start)/duration))
+  if(f===1){s.pos={x,y};motion=null;done();return s.pos}
+  return {x:Math.round(from.x+(x-from.x)*f),y:Math.round(from.y+(y-from.y)*f)}
+}
+function say(title,text,buttons){
+  $('speaker').textContent='A　/　'+title
+  $('line').textContent=text
+  $('facts').textContent=[s.lamp==='home'||s.flower?'窗边亮着':'窗边暗了',s.awake?'雏鸟醒了':'雏鸟熟睡',s.letter?'已寄出图画':s.signal?'收到浮标':s.seen?'发现镜片':'小船在等'].join('　·　')
+  const nav=document.querySelector('nav')
+  nav.replaceChildren()
+  for(const [label,action] of buttons){
+    const b=document.createElement('button')
+    b.textContent=label;b.onclick=action;nav.append(b)
+  }
+}
+function walk(place,text,done){
+  // All crossings between the island and the jetty pass through its landward end.
+  const pier=places.pier[0]
+  if((s.pos.x-pier)*(places[place][0]-pier)<0){
+    walk('pier',text,()=>walk(place,text,done))
+    return
+  }
+  const [x,y]=places[place]
+  motion={from:s.pos,x,y,start:performance.now(),duration:Math.min(1800,350+Math.hypot(x-s.pos.x,y-s.pos.y)*9),done}
+  say('正在行动',text,[['等等，先停下',()=>{
+    const pos=travel(Math.min(performance.now(),motion.start+motion.duration-1))
+    motion=null;s.pos=pos
+    if(s.signal&&s.lamp==='hand')returnLamp()
+    else if(s.signal)nextWish()
+    else ideas(s.lamp==='hand'?'停下了。灯还在我手上，要送回去吗？':'好，我停下了。我们换个办法？')
+  }]])
+}
+function ideas(text='小船又朝我闪了两下灯。今天，我也想跟它打个招呼。'){
+  if(s.lamp==='hand'){
+    say('灯在手里',text,[['带去码头',carry],['放回窗边',()=>walk('home','我去把灯放回去。',()=>{s.lamp='home';ideas('窗子又亮了。还有别的办法吗？')})]])
+    return
+  }
+  say('此刻的心愿',text,[
+    ['借用窗边的灯',()=>walk('home','我去窗边看看。',()=>say('等你拿主意','家里只有这一盏灯。要是带到码头，窗子就黑了。',[
+      ['带走，给船闪两下',()=>{s.lamp='hand';carry()}],['把灯留在家里',()=>ideas('灯留在这里。还可以用声音，或者找找反光的东西。')]
+    ]))],
+    ['试试雾钟',()=>walk('bell','我去看看那口旧钟。',()=>say('等你拿主意','钟声能传到船上。可你看，钟下的小鸟睡得正香呢。',[
+      ['轻轻敲两声',()=>signal('bell')],['别吵醒它',()=>ideas('那就让它睡吧。我们找个安静的办法。')]
+    ]))],
+    s.seen?['用镜片反射窗光',mirror]:['去潮池看看',()=>walk('pool','水里好像有什么在闪。',()=>{
+      s.seen=true
+      say('新发现','是一块旧镜片！旁边的石台上，刚好能同时看见窗户和船。',[
+        ['试着反射窗光',mirror],['再看看别处',()=>ideas('镜片先留在池边。我们还可以试试别的。')]
+      ])
+    })]
+  ])
+}
+function carry(){walk('dock','我提着灯去码头，朝船上闪两下。',()=>signal('lamp'))}
+function returnLamp(){
+  const finish=()=>walk('home','我把灯送回窗边。',()=>{s.lamp='home';nextWish()})
+  if(s.lamp==='hand'){
+    say('灯在手里','我停下了。还要把灯送回去吗？',[
+      ['继续送回窗边',finish],['放回码头',()=>walk('dock','我把灯放回码头。',()=>{s.lamp='dock';nextWish()})]
+    ])
+    return
+  }
+  const take=()=>{s.lamp='hand';finish()}
+  if(s.pos.x===places.dock[0])take()
+  else walk('dock','我先去拿灯。',take)
+}
+function mirror(){
+  const mount=()=>walk('rock','我把镜片架在石台上，转两下试试。',()=>signal('mirror'))
+  if(s.pos.x!==places.pool[0])walk('pool','先去取那块镜片。',mount)
+  else mount()
+}
+function signal(kind){
+  if(kind==='lamp')s.lamp='dock'
+  if(kind==='bell')s.awake=true
+  s.signal=kind
+  say('海上的回音','它回了两下！你看，船上还放下来一只小小的邮筒浮标。',[
+    ['听听 A 现在想做什么',nextWish],
+    ...(s.lamp==='dock'?[['先把窗灯送回去',returnLamp]]:[])
+  ])
+}
+function resolveAt(place,doing,changes,detail){
+  walk(place,doing,()=>{
+    Object.assign(s,changes)
+    say('一起留下的记忆',detail,[...(!s.letter?[['再听一个心愿',nextWish]]:[]),['重试另一种办法',reset]])
+  })
+}
+function nextWish(){
+  if(s.lamp!=='home'&&!s.flower){
+    say('新的心愿 · 回家','刚才从码头回头看，屋子黑漆漆的。我想再看见那扇亮着的小窗。',[
+      ['把灯带回家',returnLamp],
+      ['把夜光花移到窗边',()=>resolveAt('home','我去把屋后的夜光花搬到窗前。',{flower:true},'一边是花，一边是灯。今晚，回家的路两头都亮着。')]
+    ])
+  }else if(s.awake){
+    say('新的心愿 · 鸟窝','钟声把小家伙惊醒了。它还在发抖，我想让它安心睡一觉。',[
+      ['给窝搭个草帘',()=>resolveAt('nest','我用草束编个小帘子，挂在窝边。',{curtain:true,awake:false},'它把头藏进翅膀里了。下次钟响，草帘也能挡住一部分声音。')],
+      ['陪它安静待一会儿',()=>resolveAt('nest','我在旁边轻轻坐下。',{awake:false},'它睡着了。我记住了，钟声能传得很远。')]
+    ])
+  }else{
+    say('新的心愿 · 第一封信','海那边的人还不知道我们住的地方是什么样。我想给他们寄一幅画。',[
+      ['画下小鸟的窝',()=>letter('鸟窝')],['拓印一片松枝',()=>letter('松枝')]
+    ])
+  }
+}
+function letter(subject){
+  resolveAt('mail','我把画好的'+subject+'放进浮标里。',{letter:subject},'寄出去了！下次小船来的时候，他们会记得岛上的'+subject+'吧。')
+}
+function reset(){
+  motion=null
+  s={lamp:'home',signal:null,awake:false,seen:false,flower:false,letter:null,pos:{x:160,y:106}}
+  ideas()
+}
+$('reset').onclick=reset
+reset()
+requestAnimationFrame(paint)
+</script>
+</html>

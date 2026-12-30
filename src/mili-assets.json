@@ -25,20 +25,20 @@
       "size": 1969088,
       "sha256": "7dc78a5d8e5f6b6b7859f724ca53c3cd6666f760fd0d9bf8d4330fc971e34476"
     },
-    "bin/simd-a54f30ebb6.wasm": {
-      "url": "https://kevinzhow.github.io/mili-tts/bin/simd-a54f30ebb6.wasm",
-      "size": 3413575,
-      "sha256": "a54f30ebb635c4aa0968ab2d198093608f61a467e6a31ac51ce67e3a30f627b2"
+    "bin/simd-9f1a3a1536.wasm": {
+      "url": "https://kevinzhow.github.io/mili-tts/bin/simd-9f1a3a1536.wasm",
+      "size": 3421063,
+      "sha256": "9f1a3a1536d65173098339198d880d888bf9878ad379c74a4269c8719d2c7b86"
     },
     "bin/simd-cd0c0c9bce.js": {
       "url": "https://kevinzhow.github.io/mili-tts/bin/simd-cd0c0c9bce.js",
       "size": 23505,
       "sha256": "cd0c0c9bce400703b791926ff47cc1a012d59f7f794d54a66a713792c4329b08"
     },
-    "bin/relaxed-6d92fa7ac1.wasm": {
-      "url": "https://kevinzhow.github.io/mili-tts/bin/relaxed-6d92fa7ac1.wasm",
-      "size": 3416704,
-      "sha256": "6d92fa7ac1800b3bfb946a6579dbf8684f485dd93ad284c18749be3bf7686a37"
+    "bin/relaxed-49d5c51d61.wasm": {
+      "url": "https://kevinzhow.github.io/mili-tts/bin/relaxed-49d5c51d61.wasm",
+      "size": 3424192,
+      "sha256": "49d5c51d61f4b2616f62683b12c4846ce0426105ebe29deefaf71b23b3600d17"
     },
     "bin/relaxed-cd0c0c9bce.js": {
       "url": "https://kevinzhow.github.io/mili-tts/bin/relaxed-cd0c0c9bce.js",
@@ -63,15 +63,15 @@
     ],
     "simd": {
       "wasm": {
-        "name": "bin/simd-a54f30ebb6.wasm",
-        "size": 3413575
+        "name": "bin/simd-9f1a3a1536.wasm",
+        "size": 3421063
       },
       "glue": "bin/simd-cd0c0c9bce.js"
     },
     "relaxed": {
       "wasm": {
-        "name": "bin/relaxed-6d92fa7ac1.wasm",
-        "size": 3416704
+        "name": "bin/relaxed-49d5c51d61.wasm",
+        "size": 3424192
       },
       "glue": "bin/relaxed-cd0c0c9bce.js"
     }

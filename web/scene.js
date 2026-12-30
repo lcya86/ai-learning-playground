@@ -1,152 +1,18 @@
 import { halfTile, height, positionAt, project, unproject, width } from "/project.js";
+import { diamond, drawEnvironment, polygon, rect, stroke } from "/scene-environment.js";
+import { themes } from "/scene-palette.js";
+import { drawAvatar, drawBarrier, drawObjectLight, drawShadow, drawStation } from "/scene-objects.js";
 
-const themes = {
-  space: { sky: "#09132b", horizon: "#263454", tile: ["#35496a", "#314365"], line: "#435a7b", side: "#1d2c4a", accent: "#a8f7d6", station: "#77b4d3" },
-  garden: { sky: "#172f2b", horizon: "#587554", tile: ["#536f56", "#4d674f"], line: "#648264", side: "#2c483d", accent: "#f4df91", station: "#e8b883" },
-  workshop: { sky: "#142342", horizon: "#3b5366", tile: ["#4b6580", "#435a72"], line: "#56768b", side: "#2a4059", accent: "#a6efdf", station: "#85c9c5" },
-};
 const same = (a, b) => a[0] === b[0] && a[1] === b[1];
-const distance = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
 const directions = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] };
-
-function polygon(ctx, points, fill, stroke) {
-  ctx.beginPath();
-  points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  if (stroke) { ctx.strokeStyle = stroke; ctx.stroke(); }
-}
-
-function pill(ctx, x, y, w, h, fill, radius = 8) {
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, Math.min(radius, w / 2, h / 2));
-  ctx.fillStyle = fill;
-  ctx.fill();
-}
-
-function ellipse(ctx, x, y, rx, ry, fill) {
-  ctx.beginPath();
-  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fillStyle = fill;
-  ctx.fill();
-}
-
-function diamond(x, y, a, b) { return [[x, y - b], [x + a, y], [x, y + b], [x - a, y]]; }
-
-function block(ctx, x, y, a, b, rise, colors) {
-  const [top, right, bottom, left] = diamond(x, y - rise, a, b);
-  polygon(ctx, [left, bottom, [bottom[0], bottom[1] + rise], [left[0], left[1] + rise]], colors[1]);
-  polygon(ctx, [bottom, right, [right[0], right[1] + rise], [bottom[0], bottom[1] + rise]], colors[2]);
-  polygon(ctx, [top, right, bottom, left], colors[0]);
-}
-
-function backdrop(ctx, theme, palette, image) {
-  const sky = ctx.createLinearGradient(0, 0, 0, height);
-  sky.addColorStop(0, palette.sky);
-  sky.addColorStop(1, palette.horizon);
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, width, height);
-  if (image) {
-    const scale = Math.max(width / image.width, height / image.height);
-    ctx.drawImage(image, (width - image.width * scale) / 2, (height - image.height * scale) / 2, image.width * scale, image.height * scale);
-    ctx.fillStyle = "#06101b40";
-    ctx.fillRect(0, 0, width, height);
-    return;
-  }
-  if (theme === "space") {
-    for (let i = 0; i < 104; i++) ellipse(ctx, (i * 137.63 + 30) % width, (i * 83.13 + 13) % height,
-      i % 13 === 0 ? 2 : 0.8, i % 13 === 0 ? 2 : 0.8, i % 5 === 0 ? "#c8fbe6a0" : "#b6ccff65");
-    const planet = ctx.createLinearGradient(736, 25, 856, 152);
-    planet.addColorStop(0, "#c28c93");
-    planet.addColorStop(1, "#47385f");
-    ellipse(ctx, 782, 97, 65, 65, planet);
-    ctx.save();
-    ctx.translate(782, 100); ctx.rotate(-0.32);
-    ctx.beginPath(); ctx.ellipse(0, 0, 101, 22, 0, 0, Math.PI * 2); ctx.strokeStyle = "#f2b8ae77"; ctx.lineWidth = 3; ctx.stroke();
-    ctx.restore();
-  } else if (theme === "garden") {
-    const light = ctx.createRadialGradient(701, 24, 2, 701, 24, 380);
-    light.addColorStop(0, "#ffe5a977"); light.addColorStop(1, "#ffe5a900");
-    ctx.fillStyle = light; ctx.fillRect(0, 0, width, height);
-    for (let i = 0; i < 9; i++) {
-      const x = i * 125 - 40;
-      polygon(ctx, [[x, 269], [x + 9, 160], [x + 39, 111], [x + 67, 198], [x + 97, 269]], "#18383385");
-      polygon(ctx, [[x, 0], [x + 5, 0], [x + 110, 275], [x + 105, 275]], "#b5c99825");
-    }
-    for (let i = 0; i < 21; i++) ellipse(ctx, (i * 89) % width, 18 + (i * 51) % 250, 2, 2, "#fff1aa78");
-  } else {
-    for (let i = 0; i < 11; i++) polygon(ctx, [[i * 103, 22], [i * 103 + 22, 22], [i * 103 - 22, 222], [i * 103 - 42, 222]], "#a8cbc21c");
-  }
-}
-
-function actor(ctx, x, y, color, walking, time) {
-  const bob = walking ? Math.sin(time / 68) * 2.6 : 0;
-  ellipse(ctx, x, y + 2, 19, 8, "#0b17256d");
-  pill(ctx, x - 14, y - 16 + bob, 10, 15, "#182940");
-  pill(ctx, x + 4, y - 16 - bob, 10, 15, "#182940");
-  pill(ctx, x - 16, y - 37 + bob, 32, 26, color, 10);
-  pill(ctx, x - 19, y - 60 + bob, 38, 29, "#f1f1dc", 12);
-  pill(ctx, x - 13, y - 55 + bob, 27, 17, "#1a3245", 6);
-  ellipse(ctx, x - 4, y - 46 + bob, 2.6, 3.2, color);
-  ellipse(ctx, x + 6, y - 46 + bob, 2.6, 3.2, color);
-  pill(ctx, x - 6, y - 28 + bob, 12, 5, "#162d42");
-}
-
-function stationArt(ctx, station, x, y, image, states, palette) {
-  const count = states.count;
-  ellipse(ctx, x, y + 3, 29, 10, "#09122177");
-  if (states.light || states.bloom) {
-    const halo = ctx.createRadialGradient(x, y - 45, 0, x, y - 45, 82);
-    halo.addColorStop(0, states.light ? "#ffe39a80" : "#bcf8a65a");
-    halo.addColorStop(1, "#ffe39a00");
-    ctx.fillStyle = halo; ctx.fillRect(x - 82, y - 127, 164, 164);
-  }
-  if (image) {
-    const scale = Math.min(78 / image.width, 88 / image.height);
-    ctx.drawImage(image, x - image.width * scale / 2, y - image.height * scale, image.width * scale, image.height * scale);
-  } else if (station.kind === "lamp") {
-    block(ctx, x, y, 22, 10, 7, ["#9fb6bf", "#435b71", "#334a61"]);
-    pill(ctx, x - 4, y - 68, 8, 62, "#b6c5bd");
-    polygon(ctx, [[x - 18, y - 65], [x - 11, y - 86], [x + 11, y - 86], [x + 18, y - 65]], "#e1b87c");
-    ellipse(ctx, x, y - 65, 18, 6, states.light ? "#fff4ae" : "#ac906f");
-  } else if (station.kind === "plant") {
-    polygon(ctx, [[x - 24, y - 29], [x + 24, y - 29], [x + 17, y - 7], [x, y], [x - 17, y - 7]], "#b16e51");
-    ellipse(ctx, x, y - 29, 24, 9, "#d19b73");
-    ellipse(ctx, x, y - 29, 18, 6, states.wet ? "#362d2d" : "#6d4936");
-    pill(ctx, x - 2, y - 67, 4, 39, "#9dc976");
-    polygon(ctx, [[x, y - 49], [x - 28, y - 55], [x - 29, y - 69], [x - 9, y - 64]], "#a9d58f");
-    polygon(ctx, [[x, y - 59], [x + 9, y - 78], [x + 28, y - 80], [x + 23, y - 66]], "#75ab67");
-    if (states.bloom) {
-      for (let i = 0; i < 5; i++) ellipse(ctx, x + Math.sin(i * 1.26) * 10, y - 81 + Math.cos(i * 1.26) * 9, 7, 6, "#f9c69c");
-      ellipse(ctx, x, y - 81, 6, 6, "#fff0a4");
-    }
-  } else {
-    block(ctx, x, y, 30, 16, 27, [palette.station, "#48647a", "#29465b"]);
-    if (station.kind === "rack") {
-      pill(ctx, x - 26, y - 65, 52, 30, "#213a54", 5);
-      for (let i = 0; i < (count ?? 1); i++) {
-        pill(ctx, x - 13 + i * 12, y - 62, 11, 22, "#edcb76", 4);
-        pill(ctx, x - 10 + i * 12, y - 66, 5, 5, "#fcdda1", 2);
-      }
-    } else if (station.kind === "can") {
-      pill(ctx, x - 19, y - 60, 37, 27, "#e8b273", 11);
-      polygon(ctx, [[x + 12, y - 45], [x + 29, y - 60], [x + 32, y - 56], [x + 20, y - 40]], "#e8b273");
-      ellipse(ctx, x + 31, y - 58, 6, 4, "#f6dba2");
-    } else {
-      pill(ctx, x - 22, y - 70, 44, 34, "#a1c4c0", 7);
-      pill(ctx, x - 18, y - 66, 36, 24, "#203a50", 4);
-      ctx.strokeStyle = palette.accent; ctx.lineWidth = 2; ctx.beginPath();
-      ctx.moveTo(x - 13, y - 53); ctx.lineTo(x - 6, y - 53); ctx.lineTo(x - 2, y - 59); ctx.lineTo(x + 4, y - 49);
-      ctx.lineTo(x + 7, y - 53); ctx.lineTo(x + 13, y - 53); ctx.stroke();
-    }
-  }
-  if (count !== undefined || states.installed) {
-    const state = states.installed ? "已装" : `× ${count}`;
-    pill(ctx, x + 17, y - 69, 32, 20, "#102c3b");
-    ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = palette.accent; ctx.fillText(state, x + 33, y - 55);
-  }
-}
+const spriteWidth = 38;
+const spriteHeight = 38;
+const spriteX = 18;
+const spriteY = 34;
+const avatarWidth = 28;
+const avatarHeight = 32;
+const avatarXOffset = 14;
+const avatarYOffset = 30;
 
 function trimProp(image) {
   const canvas = document.createElement("canvas");
@@ -165,10 +31,46 @@ function trimProp(image) {
     }
   }
   if (right < left || transparent < w * h * 0.025) return undefined;
-  const crop = document.createElement("canvas");
-  crop.width = right - left + 1; crop.height = bottom - top + 1;
-  crop.getContext("2d").drawImage(image, left, top, crop.width, crop.height, 0, 0, crop.width, crop.height);
-  return crop;
+  return [left, top, right - left + 1, bottom - top + 1];
+}
+
+function normalizeArtwork(image, kind, palette) {
+  const canvas = document.createElement("canvas");
+  const background = kind === "background";
+  const source = background ? [0, 0, image.width, image.height] : trimProp(image);
+  if (!source) return undefined;
+  const [, , w, h] = source;
+  const scale = background
+    ? Math.max(width / w, height / h)
+    : Math.min((kind === "avatar" ? 22 : 30) / w, (kind === "avatar" ? 27 : 33) / h);
+  const dw = Math.max(1, Math.round(w * scale));
+  const dh = Math.max(1, Math.round(h * scale));
+  canvas.width = background ? width : dw;
+  canvas.height = background ? height : dh;
+  const paint = canvas.getContext("2d", { willReadFrequently: true });
+  paint.imageSmoothingQuality = "high";
+  paint.drawImage(image, ...source, Math.floor((canvas.width - dw) / 2), Math.floor((canvas.height - dh) / 2), dw, dh);
+  const pixels = paint.getImageData(0, 0, canvas.width, canvas.height);
+  const colors = palette.colors.map(hex => hex.slice(1).match(/../g).map(value => parseInt(value, 16)));
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    const r = pixels.data[i];
+    const g = pixels.data[i + 1];
+    const b = pixels.data[i + 2];
+    if (pixels.data[i + 3] < 128 && !background) {
+      pixels.data[i + 3] = 0;
+      continue;
+    }
+    let match = colors[0];
+    let distance = Infinity;
+    for (const color of colors) {
+      const next = 2 * (r - color[0]) ** 2 + 4 * (g - color[1]) ** 2 + 3 * (b - color[2]) ** 2;
+      if (next < distance) { match = color; distance = next; }
+    }
+    pixels.data.set(match, i);
+    pixels.data[i + 3] = 255;
+  }
+  paint.putImageData(pixels, 0, 0);
+  return canvas;
 }
 
 function make(tag, className, content) {
@@ -192,7 +94,14 @@ export function mountScene(host, callbacks) {
   const heading = make("h2", "scene-name");
   const artLabel = make("span", "scene-art-label");
   header.append(heading, artLabel);
+  const stage = make("div", "scene-stage");
+  const environment = make("canvas", "scene-environment");
+  environment.setAttribute("aria-hidden", "true");
   const canvas = make("canvas", "scene-canvas");
+  for (const layer of [environment, canvas]) {
+    layer.width = width;
+    layer.height = height;
+  }
   canvas.tabIndex = 0;
   canvas.setAttribute("aria-label", "场景地图。用方向键移动，靠近道具后按回车操作。");
   const status = make("p", "scene-status");
@@ -201,14 +110,21 @@ export function mountScene(host, callbacks) {
   const stations = make("div", "scene-stations");
   const actions = make("div", "scene-actions");
   footer.append(stations, actions);
-  section.append(header, canvas, status, footer);
+  stage.append(environment, canvas);
+  section.append(header, stage, status, footer);
   host.replaceChildren(section);
   const ctx = canvas.getContext("2d");
+  const environmentContext = environment.getContext("2d", { alpha: false });
+  ctx.imageSmoothingEnabled = environmentContext.imageSmoothingEnabled = false;
   const art = new Map();
   const buttons = new Map();
+  const sprites = new Map();
+  const stationVisuals = new Map();
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let view, facts, playing = false, pending = false, disposed = false, localMessage = "";
   let motion, receivedAt = 0, selected, queued, held, frame = 0, version, artFailures = 0;
-  let targets = [], deviceScale = 1, actionKey = "", loading = false, loadTimer;
+  let entities = [], environmentDirty = true, facing = 1;
+  let actionKey = "", controlsState, loading = false, loadTimer;
   const walking = () => !!motion && motion.remainingMs > performance.now() - receivedAt;
   const blocked = (cell) => !cell.every((value, axis) => value >= 0 && value < view.size[axis]) ||
     view.walls.some(wall => same(wall, cell)) || view.stations.some(station => same(station.at, cell));
@@ -218,8 +134,11 @@ export function mountScene(host, callbacks) {
   function schedule() { if (!frame && !disposed) frame = requestAnimationFrame(draw); }
 
   function syncControls() {
-    const near = playing && currentStation();
     const travelling = walking();
+    const state = [travelling, pending, loading, playing, selected, localMessage].join("/");
+    if (state === controlsState) return;
+    controlsState = state;
+    const near = playing && currentStation();
     const hint = loading ? "正在载入场景…" : !playing ? "这一题的最终场景" : localMessage || (travelling || pending ? "正在前往操作点…" :
       near ? `已靠近${near.label}，可以操作。` : "点地面或用方向键移动。走到道具旁，再执行动作。");
     if (status.textContent !== hint) status.textContent = hint;
@@ -351,10 +270,11 @@ export function mountScene(host, callbacks) {
     if (!playing || loading) return;
     const rect = canvas.getBoundingClientRect();
     const point = [(event.clientX - rect.left) * width / rect.width, (event.clientY - rect.top) * height / rect.height];
-    for (const target of targets.slice().reverse()) {
-      const [x, y] = project(target.cell);
+    for (let index = entities.length - 1; index >= 0; index--) {
+      const target = entities[index];
+      const [x, y] = target.point;
       const [mx, my] = point;
-      if (Math.abs(mx - x) > target.halfWidth || my > y + 4 || my < y - target.rise) continue;
+      if (Math.abs(mx - x) > target.halfWidth || my > y + 2 || my < y - target.rise) continue;
       if (target.station) choose(target.station);
       return;
     }
@@ -364,54 +284,129 @@ export function mountScene(host, callbacks) {
     schedule();
   }
 
+  function spriteContext(buffer, w, h) {
+    buffer.width = w;
+    buffer.height = h;
+    const context = buffer.getContext("2d");
+    context.imageSmoothingEnabled = false;
+    return context;
+  }
+
+  function sprite(entity, palette) {
+    const station = entity.station;
+    const id = station ? entity.id : "barrier";
+    const visual = stationVisuals.get(id);
+    const image = station && art.get(station.assetId);
+    const cached = sprites.get(id);
+    if (cached && cached.key === visual?.key && cached.image === image) return cached.canvas;
+    const buffer = cached?.canvas ?? document.createElement("canvas");
+    const paint = spriteContext(buffer, spriteWidth, spriteHeight);
+    if (station) drawStation(paint, station, spriteX, spriteY, image, visual.states, palette);
+    else drawBarrier(paint, spriteX, spriteY, palette, view.theme);
+    sprites.set(id, { canvas: buffer, key: visual?.key, image });
+    return buffer;
+  }
+
+  function avatarSprite(palette, time, travelling, lit) {
+    const pose = travelling && !reducedMotion.matches ? Math.round(Math.sin(time / 62) * 2) : 0;
+    const image = art.get("avatar");
+    const id = `avatar:${pose}:${facing}:${lit}`;
+    const cached = sprites.get(id);
+    if (!cached || cached.image !== image) {
+      const buffer = cached?.canvas ?? document.createElement("canvas");
+      const paint = spriteContext(buffer, avatarWidth, avatarHeight);
+      drawAvatar(paint, avatarXOffset, avatarYOffset, view.theme, palette, pose, facing, lit, image);
+      sprites.set(id, { canvas: buffer, image });
+    }
+    return sprites.get(id).canvas;
+  }
+
+  function avatarShadow(x, y, direction) {
+    const id = `avatar-shadow:${direction}`;
+    if (!sprites.has(id)) {
+      const buffer = document.createElement("canvas");
+      const paint = spriteContext(buffer, 24, 12);
+      drawShadow(paint, 12, 5, 6, direction);
+      sprites.set(id, { canvas: buffer });
+    }
+    ctx.drawImage(sprites.get(id).canvas, x - 12, y - 5);
+  }
+
+  function groundMarker(x, y, palette, useCell) {
+    const id = useCell ? "marker:use" : "marker:station";
+    if (!sprites.has(id)) {
+      const buffer = document.createElement("canvas");
+      const paint = spriteContext(buffer, 31, 17);
+      const [a, b] = halfTile;
+      const shape = diamond(15, 8, a - 2, useCell ? b - 1 : b - 2);
+      if (useCell) polygon(paint, shape, `${palette.accent}36`);
+      stroke(paint, [...shape, shape[0]], palette.accent);
+      sprites.set(id, { canvas: buffer });
+    }
+    ctx.drawImage(sprites.get(id).canvas, x - 15, y - 8);
+  }
+
+  function objectLight(x, y, states) {
+    const id = states.light ? "effect:lamp" : "effect:bloom";
+    if (!sprites.has(id)) {
+      const buffer = document.createElement("canvas");
+      const paint = spriteContext(buffer, 65, 44);
+      drawObjectLight(paint, 32, 29, states);
+      sprites.set(id, { canvas: buffer });
+    }
+    ctx.drawImage(sprites.get(id).canvas, x - 32, y - 29);
+  }
+
   function renderScene(time) {
-    const palette = themes[view.theme] || themes.workshop;
-    ctx.setTransform(deviceScale, 0, 0, deviceScale, 0, 0);
-    backdrop(ctx, view.theme, palette, art.get("background"));
-    const [sx, sy] = view.size;
-    const [a, b] = halfTile;
-    for (let y = 0; y < sy; y++) {
-      for (let x = 0; x < sx; x++) {
-        const point = project([x, y]);
-        if (x === sx - 1 || y === sy - 1) block(ctx, point[0], point[1] + 13, a, b, 13, [palette.side, palette.side, "#10243a"]);
-      }
+    const palette = themes[view.theme] ?? themes.workshop;
+    if (environmentDirty) {
+      drawEnvironment(environmentContext, view, palette, art.get("background"));
+      for (const { point } of entities) drawShadow(environmentContext, ...point, 11);
+      environmentDirty = false;
+    }
+
+    ctx.clearRect(0, 0, width, height);
+    const travelling = walking();
+    const [xNow, yNow] = project(positionAt(motion, receivedAt, time));
+    const [actorX, actorY] = [Math.round(xNow), Math.round(yNow)];
+    if (travelling) {
+      const [nextX] = project(positionAt(motion, receivedAt, time + 20));
+      if (Math.abs(nextX - xNow) > 0.01) facing = Math.sign(nextX - xNow);
+    }
+    let lampX;
+    for (const { id, point } of entities) {
+      const states = stationVisuals.get(id)?.states;
+      if (states?.light || states?.bloom) objectLight(...point, states);
+      if (states?.light && Math.hypot(point[0] - actorX, (point[1] - actorY) * 1.6) < 36) lampX = point[0];
     }
     const active = view.stations.find(station => station.id === selected);
-    for (let y = 0; y < sy; y++) for (let x = 0; x < sx; x++) {
-      const [px, py] = project([x, y]);
-      polygon(ctx, diamond(px, py, a, b), palette.tile[(x + y) % 2], palette.line);
-      if (active?.use.some(cell => same(cell, [x, y]))) polygon(ctx, diamond(px, py, a - 6, b - 4), `${palette.accent}40`, palette.accent);
+    for (const cell of active?.use ?? []) {
+      const [x, y] = project(cell);
+      groundMarker(x, y, palette, true);
     }
-    if (walking()) {
+    if (active) {
+      const [x, y] = project(active.at);
+      groundMarker(x, y + 1, palette, false);
+    }
+    if (travelling) {
       for (const cell of motion.path) {
         const [x, y] = project(cell);
-        ellipse(ctx, x, y, 4, 2.2, `${palette.accent}9e`);
+        rect(ctx, x - 1, y, 3, 1, palette.accent);
+        rect(ctx, x, y - 1, 1, 3, palette.accent);
       }
     }
-    const entities = [
-      ...view.walls.map((cell, i) => ({ id: `wall-${i}`, cell, halfWidth: 30, rise: 42 })),
-      ...view.stations.map(station => ({ id: station.id, cell: station.at, station, halfWidth: 35, rise: 90 })),
-      { id: "avatar", cell: positionAt(motion, receivedAt, time) },
-    ].sort((left, right) => project(left.cell)[1] - project(right.cell)[1] || left.id.localeCompare(right.id));
-    targets = [];
+    avatarShadow(actorX, actorY, lampX !== undefined && actorX < lampX ? -1 : 1);
+    const avatar = avatarSprite(palette, time, travelling, lampX !== undefined);
+    let avatarDrawn = false;
     for (const entity of entities) {
-      const [x, y] = project(entity.cell);
-      if (entity.id === "avatar") { actor(ctx, x, y, palette.accent, walking(), time); continue; }
-      if (!entity.station) {
-        block(ctx, x, y, 30, 15, 31, [palette.line, palette.side, "#1e3542"]);
-        polygon(ctx, diamond(x, y - 32, 12, 6), `${palette.accent}75`);
-      } else {
-        const station = entity.station;
-        const states = Object.fromEntries(view.visualBindings.filter(binding => binding.stationId === station.id)
-          .map(binding => [binding.display, facts.facts[binding.factIndex]?.value]).filter(([, value]) => value != null));
-        stationArt(ctx, station, x, y, art.get(station.assetId), states, palette);
-        if (selected === station.id) {
-          ctx.strokeStyle = palette.accent; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.ellipse(x, y + 3, 34, 13, 0, 0, Math.PI * 2); ctx.stroke();
-        }
+      const [x, y] = entity.point;
+      if (!avatarDrawn && actorY <= y) {
+        ctx.drawImage(avatar, actorX - avatarXOffset, actorY - avatarYOffset);
+        avatarDrawn = true;
       }
-      targets.push(entity);
+      ctx.drawImage(sprite(entity, palette), x - spriteX, y - spriteY);
     }
+    if (!avatarDrawn) ctx.drawImage(avatar, actorX - avatarXOffset, actorY - avatarYOffset);
   }
 
   function draw(time) {
@@ -423,15 +418,7 @@ export function mountScene(host, callbacks) {
     }
     if (!loading) renderScene(time);
     syncControls();
-    if (walking() || pending) schedule();
-  }
-
-  function resize() {
-    const scale = Math.min(2, window.devicePixelRatio || 1);
-    if (canvas.width === width * scale && canvas.height === height * scale) return;
-    deviceScale = scale;
-    canvas.width = width * scale; canvas.height = height * scale;
-    schedule();
+    if (walking()) schedule();
   }
 
   function onVisibility() {
@@ -443,13 +430,23 @@ export function mountScene(host, callbacks) {
   canvas.addEventListener("keyup", event => { if (directions[event.key] || directions[event.key.toLowerCase()]) held = undefined; });
   canvas.addEventListener("blur", () => { held = undefined; });
   canvas.addEventListener("click", onClick);
-  window.addEventListener("resize", resize);
   document.addEventListener("visibilitychange", onVisibility);
-  resize();
 
   return {
     update(next, activity, enabled, assetBase) {
+      if (!view) {
+        entities = [
+          ...next.walls.map((cell, index) => ({ id: `wall-${index}`, point: project(cell), halfWidth: 11, rise: 14 })),
+          ...next.stations.map(station => ({ id: station.id, point: project(station.at), station, halfWidth: 14, rise: 34 })),
+        ].sort((left, right) => left.point[1] - right.point[1] || left.id.localeCompare(right.id));
+      }
       view = next; facts = activity.view; playing = enabled;
+      controlsState = undefined;
+      for (const station of next.stations) {
+        const states = Object.fromEntries(next.visualBindings.filter(binding => binding.stationId === station.id)
+          .map(binding => [binding.display, facts.facts[binding.factIndex]?.value]).filter(([, value]) => value != null));
+        stationVisuals.set(station.id, { states, key: JSON.stringify(states) });
+      }
       section.dataset.theme = view.theme;
       heading.textContent = view.place;
       footer.hidden = !enabled;
@@ -465,6 +462,7 @@ export function mountScene(host, callbacks) {
         const lock = next.art.manifestVersion;
         version = lock;
         art.clear();
+        environmentDirty = true;
         artFailures = next.art.assets.filter(asset => asset.state === "fallback").length;
         const generated = next.art.assets.filter(asset => asset.state === "generated");
         loading = generated.length > 0;
@@ -474,6 +472,7 @@ export function mountScene(host, callbacks) {
             clearTimeout(loadTimer);
             artFailures += generated.length - art.size;
             loading = false;
+            environmentDirty = true;
             schedule();
           };
           loadTimer = setTimeout(finish, 5000);
@@ -482,8 +481,8 @@ export function mountScene(host, callbacks) {
             image.src = `${assetBase}/${asset.assetId}?v=${lock}`;
             await image.decode();
             if (disposed || lock !== version || !loading) return;
-            const cropped = asset.assetId === "background" ? image : trimProp(image);
-            if (cropped) art.set(asset.assetId, cropped);
+            const normalized = normalizeArtwork(image, asset.assetId, themes[next.theme] ?? themes.workshop);
+            if (normalized) art.set(asset.assetId, normalized);
           });
           void Promise.allSettled(requests).then(finish);
         }
@@ -495,7 +494,7 @@ export function mountScene(host, callbacks) {
       cancelAnimationFrame(frame);
       clearTimeout(loadTimer);
       art.clear();
-      window.removeEventListener("resize", resize);
+      sprites.clear();
       document.removeEventListener("visibilitychange", onVisibility);
       section.remove();
     },

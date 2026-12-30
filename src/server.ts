@@ -1,8 +1,9 @@
 import { createServer } from "node:http";
 import type { IncomingMessage } from "node:http";
 import { readFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { configurePi } from "./pi.ts";
+import { createIslandService } from "./island-service.ts";
 import { createPlayground, PlaygroundError } from "./playground.ts";
 import { createArtService, openAIImages } from "./scene-art.ts";
 import { serveAsrAsset } from "../examples/local-asr/serve-assets.mjs";
@@ -10,8 +11,15 @@ import mili from "./mili-assets.json" with { type: "json" };
 
 const assets = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
+  ["/island", ["island.html", "text/html; charset=utf-8"]],
+  ["/island.css", ["island.css", "text/css; charset=utf-8"]],
+  ["/island.js", ["island.js", "text/javascript; charset=utf-8"]],
+  ["/island-view.js", ["island-view.js", "text/javascript; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
   ["/scene.js", ["scene.js", "text/javascript; charset=utf-8"]],
+  ["/scene-environment.js", ["scene-environment.js", "text/javascript; charset=utf-8"]],
+  ["/scene-objects.js", ["scene-objects.js", "text/javascript; charset=utf-8"]],
+  ["/scene-palette.js", ["scene-palette.js", "text/javascript; charset=utf-8"]],
   ["/narrator.js", ["narrator.js", "text/javascript; charset=utf-8"]],
   ["/recognition.js", ["recognition.js", "text/javascript; charset=utf-8"]],
   ["/project.js", ["project.js", "text/javascript; charset=utf-8"]],
@@ -35,9 +43,10 @@ async function readJSON(request: IncomingMessage) {
   catch { throw new PlaygroundError("INVALID_INPUT"); }
 }
 
-export function createPlaygroundServer(runtime = configurePi(), art = createArtService()) {
+export function createPlaygroundServer(runtime = configurePi(), art = createArtService(), islandFile=":memory:") {
   const app = createPlayground(runtime.generate, 8000, runtime.discover, { art });
-  const reaper = setInterval(app.reap, 60_000);
+  const island = createIslandService(runtime.island, runtime.mode, islandFile);
+  const reaper = setInterval(() => { app.reap(); island.reap(); }, 60_000);
   reaper.unref();
   const server = createServer(async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
@@ -55,6 +64,11 @@ export function createPlaygroundServer(runtime = configurePi(), art = createArtS
       }
       const url = new URL(request.url ?? "/", `http://${host}`);
       const { pathname } = url;
+      if (request.method === "GET" && pathname === "/favicon.ico") {
+        response.writeHead(204);
+        response.end();
+        return;
+      }
       if (request.method === "GET" && await serveAsrAsset(pathname, response)) return;
       if (request.method === "GET" && pathname.startsWith(miliRoot)) {
         const name = pathname.slice(miliRoot.length);
@@ -79,6 +93,10 @@ export function createPlaygroundServer(runtime = configurePi(), art = createArtS
         const content = await readFile(new URL(`../web/${asset[0]}`, import.meta.url));
         response.writeHead(200, { "Content-Type": asset[1] });
         response.end(content);
+        return;
+      }
+      if (request.method === "POST" && pathname === "/v1/island") {
+        send(200, await island.handle(await readJSON(request)));
         return;
       }
       if (request.method === "POST" && pathname === "/v1/sessions") {
@@ -110,7 +128,7 @@ export function createPlaygroundServer(runtime = configurePi(), art = createArtS
       else send(500, { code: "UNAVAILABLE" });
     }
   });
-  server.once("close", () => { clearInterval(reaper); app.close(); });
+  server.once("close", () => { clearInterval(reaper); app.close(); island.close(); });
   return server;
 }
 
@@ -118,7 +136,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const port = Number(process.env.PORT ?? "4173");
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("Invalid port");
   const art = createArtService(openAIImages(process.env.PLAYGROUND_IMAGE_MODEL, process.env.PLAYGROUND_IMAGE_API_KEY));
-  createPlaygroundServer(configurePi(process.env.PLAYGROUND_OPENAI_MODEL, process.env.PLAYGROUND_OPENAI_BASE_URL), art).listen(port, "127.0.0.1", () => {
+  const islandFile = process.env.ISLAND_DB ?? fileURLToPath(new URL("../.echo-island.sqlite", import.meta.url));
+  createPlaygroundServer(configurePi(process.env.PLAYGROUND_OPENAI_MODEL, process.env.PLAYGROUND_OPENAI_BASE_URL), art, islandFile).listen(port, "127.0.0.1", () => {
     console.log(`AI 学习游乐场（本地原型） http://127.0.0.1:${port}`);
   });
 }

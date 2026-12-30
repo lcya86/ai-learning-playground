@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>回声岛 · AI 学习游乐场</title>
+    <link rel="stylesheet" href="/island.css" />
+    <script type="module" src="/island.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <h1>回声岛</h1>
+          <small id="mode">正在打开存档…</small>
+        </div>
+        <a href="/">返回游乐场</a>
+      </header>
+      <article>
+        <canvas
+          id="view"
+          width="360"
+          height="180"
+          aria-label="木屋在左，温室在中间，雏鸟和雾钟在右，潮池在下方，码头在远海边。点地标查看操作。"
+        ></canvas>
+        <section>
+          <div class="row">
+            <canvas id="face" width="32" height="32" aria-hidden="true"></canvas>
+            <div aria-live="polite">
+              <div id="speaker">A　/　海上的问候</div>
+              <p id="line">让我看看今天的岛…</p>
+            </div>
+            <button id="listen" disabled>重听</button>
+          </div>
+          <div id="result" role="status"></div>
+          <nav aria-label="告诉 A 你的想法"></nav>
+          <div class="bar">
+            <button id="mic" disabled>语音指挥</button>
+            <button id="stop" disabled>停一下</button>
+            <button id="more" disabled>更多动作</button>
+            <button id="pause" disabled>自由探索</button>
+          </div>
+          <div id="transcript" aria-live="polite"></div>
+          <div id="status" role="status"></div>
+          <div class="speech-options">
+            <label><input id="auto-speak" type="checkbox" checked /> 自动朗读</label>
+            <label><input id="barge-in" type="checkbox" /> 开口打断</label>
+            <small id="mic-state" role="status">开启后，仅在朗读时监听打断</small>
+          </div>
+          <div id="narration" role="status"></div>
+        </section>
+      </article>
+      <footer><span id="facts"></span><span id="saved"></span></footer>
+      <details>
+        <summary>回声手帐 · <span id="count">0</span> 个心愿已实现</summary>
+        <ol id="memories"></ol>
+        <button id="erase" disabled>删除本岛存档</button>
+      </details>
+      <small id="privacy">成人演示 · 语音在浏览器本地识别，请只说虚构内容。</small>
+    </main>
+  </body>
+</html>

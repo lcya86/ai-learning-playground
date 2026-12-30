@@ -1,7 +1,7 @@
-export const width = 920;
-export const height = 560;
-export const halfTile = [46, 23];
-const origin = [406, 143];
+export const width = 320;
+export const height = 192;
+export const halfTile = [16, 8];
+const origin = [140, 53];
 
 export function project([x, y]) {
   return [origin[0] + (x - y) * halfTile[0], origin[1] + (x + y) * halfTile[1]];
@@ -17,8 +17,9 @@ export function positionAt(motion, receivedAt, now) {
   const { cell, path } = motion;
   if (!path.length) return cell;
   const tiles = [cell, ...path];
-  const time = Math.max(0, motion.remainingMs - (now - receivedAt));
-  const step = Math.min(path.length, path.length - time / 160);
+  const elapsed = Math.max(0, now - receivedAt);
+  const time = Math.max(0, motion.remainingMs - elapsed);
+  const step = Math.max(0, Math.min(path.length, path.length - time / 160));
   const whole = Math.floor(step);
   const from = tiles[whole];
   const to = tiles[whole + 1] ?? from;

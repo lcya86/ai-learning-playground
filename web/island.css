@@ -1,0 +1,274 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  background: #101826;
+  color: #fff3cd;
+  font: 16px/1.6 system-ui, "PingFang SC", sans-serif;
+}
+main {
+  width: min(94%, 864px);
+  padding: 16px 0;
+}
+header,
+footer,
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+h1 {
+  font-size: 22px;
+  letter-spacing: 0.12em;
+  margin: 0;
+}
+small,
+footer {
+  font-size: 13px;
+  color: #a2b9c6;
+}
+header {
+  padding-bottom: 12px;
+}
+article {
+  background: #1c2b3f;
+  box-shadow: 0 0 0 2px #476178, 0 6px #070e19;
+}
+canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+#view {
+  width: 100%;
+  background: #375579;
+}
+section {
+  padding: 16px 22px 20px;
+}
+#speaker {
+  color: #ffce79;
+  font-size: 14px;
+  font-weight: bold;
+  letter-spacing: 0.06em;
+}
+p {
+  margin: 2px 0 0;
+  font-size: clamp(16px, 2.1vw, 21px);
+  font-weight: 500;
+}
+#face {
+  width: 64px;
+  flex: none;
+  background: #2d4157;
+  border: 2px solid #506378;
+}
+.row > div {
+  flex: 1;
+}
+nav {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+button {
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  color: #eef4df;
+  border: 2px solid #62858b;
+  background: #2d4b5b;
+  min-height: 46px;
+  padding: 6px 12px;
+  box-shadow: 0 3px #101826;
+  touch-action: manipulation;
+}
+button:hover,
+button:focus-visible {
+  color: #17273b;
+  background: #ffdc94;
+  border-color: #fff0c0;
+}
+button:active {
+  transform: translateY(2px);
+}
+footer {
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+#facts {
+  color: #93d5c6;
+}
+@media (max-width: 620px) {
+  nav {
+    gap: 8px;
+  }
+  section {
+    padding: 14px;
+  }
+  h1 {
+    font-size: 19px;
+  }
+  footer {
+    gap: 4px;
+  }
+  small {
+    display: block;
+    font-size: 12px;
+  }
+}
+#view {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+a,
+summary {
+  color: #a6dfce;
+  cursor: pointer;
+  text-underline-offset: 4px;
+}
+header a {
+  font-size: 14px;
+  padding: 10px;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button:disabled:hover {
+  background: #2d4b5b;
+  color: #eef4df;
+  border-color: #62858b;
+}
+#listen {
+  font-size: 14px;
+  flex: none;
+  background: transparent;
+  color: #ffdc94;
+  border-color: #506378;
+}
+#speaker {
+  font-size: 13px;
+}
+#result:not(:empty),
+#transcript:not(:empty) {
+  margin-top: 10px;
+  color: #ffe3a3;
+}
+#result.complete {
+  color: #99ead4;
+}
+.speech-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin-top: 6px;
+  font-size: 14px;
+}
+.speech-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.speech-options input {
+  width: 17px;
+  height: 17px;
+  accent-color: #ffcd75;
+  margin: 0;
+}
+#mic-state.live {
+  color: #99ead4;
+}
+#status,
+#narration {
+  font-size: 14px;
+  color: #bfcedc;
+  margin-top: 6px;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.bar button {
+  font-size: 15px;
+  flex: 1;
+  padding: 5px;
+  white-space: nowrap;
+}
+#mic {
+  background: #ffcd75;
+  color: #1c2b3f;
+  border-color: #ffe4b5;
+  flex: 1.5;
+}
+#stop:not(:disabled) {
+  color: #ffd5b5;
+  background: #783e44;
+  border-color: #d38670;
+}
+nav {
+  flex-wrap: wrap;
+}
+nav:empty {
+  display: none;
+}
+nav button {
+  flex: 1 1 24%;
+  font-size: 16px;
+}
+nav.expanded button {
+  flex-basis: 21%;
+  font-size: 14px;
+}
+#facts {
+  flex: 1 1 68%;
+}
+details {
+  padding: 10px 0;
+  font-size: 14px;
+}
+ol {
+  line-height: 1.9;
+}
+#erase {
+  font-size: 13px;
+}
+@media (max-width: 620px) {
+  nav {
+    flex-direction: row;
+  }
+  nav button {
+    flex-basis: 29%;
+    font-size: 14px;
+    padding: 5px;
+  }
+  nav.expanded button {
+    flex-basis: 45%;
+  }
+  .bar {
+    gap: 5px;
+  }
+  .bar button {
+    font-size: 13px;
+  }
+  #listen {
+    padding: 4px;
+    font-size: 13px;
+  }
+  .row {
+    gap: 8px;
+  }
+  #face {
+    width: 40px;
+  }
+}

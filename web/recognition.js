@@ -56,17 +56,42 @@ export function createRecognition() {
         } else if (data.type === "unavailable") {
           unavailable();
         } else if (active?.id === data.id) {
-          if (data.type === "partial") active.onUpdate(data);
-          if (data.type === "text" || data.type === "error") end(active, data);
+          const run = active;
+          if (run.detectSpeech && (data.type === "partial" || data.type === "text")) {
+            // While A speaks, ignore silence and speaker echo. Keep the same ASR
+            // stream for a real interruption so the first words aren't clipped.
+            if (!data.text || !run.detectSpeech(data.text)) {
+              if (data.type === "text") startStream(run);
+              return;
+            }
+            run.detectSpeech = undefined;
+            limit(run);
+            run.onUpdate({ type: "speech" });
+            if (active !== run) return;
+          }
+          if (data.type === "partial") run.onUpdate(data);
+          if (data.type === "text" || data.type === "error") end(run, data);
         }
       };
     });
     return ready;
   }
 
-  async function record(onUpdate) {
+  function startStream(run) {
+    worker.postMessage({ type: "start", id: run.id, rate: run.context.sampleRate, automatic: true });
+  }
+
+  function limit(run) {
+    run.timer = setTimeout(() => {
+      if (active !== run) return;
+      cancel();
+      run.onUpdate({ type: "limit" });
+    }, 15000);
+  }
+
+  async function record(onUpdate, { detectSpeech } = {}) {
     cancel();
-    const run = active = { id: ++serial, onUpdate };
+    const run = active = { id: ++serial, onUpdate, detectSpeech };
     onUpdate({ type: "loading" });
     try {
       run.context = new AudioContext({ sampleRate: 16000 });
@@ -75,7 +100,7 @@ export function createRecognition() {
       if (!await prepare() || active !== run) return;
       onUpdate({ type: "permission" });
       run.media = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        audio: { channelCount: 1, echoCancellation: !!detectSpeech, noiseSuppression: !!detectSpeech, autoGainControl: false },
       });
       if (active !== run) { release(run); return; }
       await run.context.audioWorklet.addModule("/asr/pcm-worklet.js");
@@ -93,16 +118,13 @@ export function createRecognition() {
       const mute = run.context.createGain();
       mute.gain.value = 0;
       run.capture.connect(mute).connect(run.context.destination);
-      worker.postMessage({ type: "start", id: run.id, rate: run.context.sampleRate, automatic: true });
+      startStream(run);
       run.capture.port.onmessage = ({ data: pcm }) => {
         if (active === run && run.capturing) worker.postMessage({ type: "chunk", id: run.id, pcm }, [pcm.buffer]);
       };
       run.source.connect(run.capture);
       run.capturing = true;
-      run.timer = setTimeout(() => {
-        cancel();
-        onUpdate({ type: "limit" });
-      }, 15000);
+      if (!detectSpeech) limit(run);
       onUpdate({ type: "recording" });
     } catch {
       if (active !== run) return;

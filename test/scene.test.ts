@@ -8,8 +8,16 @@ import { artSpecs, createScene, validScene } from "../src/scene.ts";
 import { createArtService } from "../src/scene-art.ts";
 import type { ArtSpec } from "../src/scene.ts";
 import type { World } from "../src/world.ts";
+import { positionAt } from "../web/project.js";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test("the first frame can be timestamped before the browser received the route", () => {
+  const motion = { cell: [4, 6], path: [[4, 5], [5, 5]], remainingMs: 320 };
+  assert.deepEqual(positionAt(motion, 1001, 1000), [4, 6]);
+  assert.deepEqual(positionAt(motion, 1001, 1081), [4, 5.5]);
+  assert.deepEqual(positionAt(motion, 1001, 1321), [5, 5]);
+});
 
 function garden() {
   const option = fixtureDiscovery({ idea: "温室幼苗养护模拟" }).options[0];
@@ -141,7 +149,12 @@ test("asset lock cancels queued work and ignores in-flight results", async () =>
   const art = createArtService((spec, signal) => new Promise(resolve => pending.push({ spec, signal, resolve })));
   const { story, world } = garden();
   const map = createScene("garden", story, world);
-  const job = art.begin(map.sceneId, artSpecs(map, story));
+  const specs = artSpecs(map, story);
+  assert.deepEqual(specs.slice(0, 2).map(spec => [spec.id, spec.purpose]), [
+    ["background", "background"], ["avatar", "character"],
+  ]);
+  assert.match(specs[1].prompt, /straw sunhat/);
+  const job = art.begin(map.sceneId, specs);
   assert.equal(pending.length, 2);
   assert.equal(job.lock("generated", 0), false);
   assert.equal(job.lock("basic"), true);
@@ -166,7 +179,7 @@ test("cache budgets prevent extra requests and expire even with passive polling"
   const preview = scene().art;
   assert.equal(preview.phase, "settled");
   assert.equal(calls, 1);
-  assert.equal(preview.assets.filter(asset => asset.reason === "capacity").length, 3);
+  assert.equal(preview.assets.filter(asset => asset.reason === "capacity").length, preview.assets.length - 1);
   assert.throws(() => send("start", { sceneId: scene().sceneId, mode: "generated", manifestVersion: 0 }), { code: "ART_CHANGED" });
   send("start", { sceneId: scene().sceneId, mode: "generated", manifestVersion: preview.manifestVersion });
   const level = scene();

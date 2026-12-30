@@ -1,12 +1,13 @@
 const workerUrl = "/tts/mili/worker.js";
 const waitMs = 8_000;
 
-export function createNarrator(showStatus) {
+export function createNarrator(showStatus, onSpeaking = () => {}) {
   let worker;
   let sampleRate;
   let context;
   let current;
   let serial = 0;
+  const queue = [];
 
   function disposeWorker() {
     worker?.terminate();
@@ -14,7 +15,7 @@ export function createNarrator(showStatus) {
     sampleRate = undefined;
   }
 
-  function stop() {
+  function release() {
     const run = current;
     current = undefined;
     clearTimeout(run?.timer);
@@ -24,35 +25,53 @@ export function createNarrator(showStatus) {
       source.disconnect();
     }
     if (run?.sent) worker?.postMessage({ type: "stop" });
-    window.speechSynthesis?.cancel();
+    if (run?.system) window.speechSynthesis?.cancel();
+  }
+
+  function stop() {
+    queue.length = 0;
+    release();
+    onSpeaking("");
     showStatus("");
+  }
+
+  function advance(run, status = "") {
+    if (current !== run) return;
+    clearTimeout(run.timer);
+    current = undefined;
+    if (queue.length) start(queue.shift());
+    else {
+      onSpeaking("");
+      showStatus(status);
+    }
   }
 
   function fallback(run) {
     if (current !== run) return;
     const alreadyStarted = run.started;
-    stop();
+    release();
+    current = run;
     if (alreadyStarted) {
-      showStatus("朗读中断了，可以再点一次。");
+      advance(run, "朗读中断了，可以再点一次。");
       return;
     }
     const voice = window.speechSynthesis?.getVoices().find(item => item.localService && /^zh(?:[-_]|$)/i.test(item.lang));
     if (!voice || !window.SpeechSynthesisUtterance) {
-      showStatus("本地语音暂时不可用，可以阅读屏幕上的文字。");
+      advance(run, "本地语音暂时不可用，可以阅读屏幕上的文字。");
       return;
     }
     const utterance = new SpeechSynthesisUtterance(run.text);
     utterance.voice = voice;
     utterance.lang = voice.lang;
     utterance.rate = 0.88;
-    current = run;
+    run.system = true;
     run.sent = false;
     const valid = () => current === run;
-    utterance.onend = () => { if (valid()) stop(); };
+    utterance.onstart = () => { if (valid()) onSpeaking(run.text); };
+    utterance.onend = () => advance(run);
     utterance.onerror = () => {
       if (!valid()) return;
-      stop();
-      showStatus("本地语音暂时不可用，可以阅读屏幕上的文字。");
+      advance(run, "本地语音暂时不可用，可以阅读屏幕上的文字。");
     };
     showStatus("正在用系统语音朗读…");
     window.speechSynthesis.speak(utterance);
@@ -78,8 +97,7 @@ export function createNarrator(showStatus) {
 
   function finishIfEnded(run) {
     if (current === run && run.done && !run.sources.size) {
-      current = undefined;
-      showStatus("");
+      advance(run);
     }
   }
 
@@ -93,6 +111,7 @@ export function createNarrator(showStatus) {
     const at = Math.max(context.currentTime + 0.035, run.end + (run.started ? 0.12 : 0));
     source.start(at);
     run.end = at + buffer.duration;
+    if (!run.started) onSpeaking(run.text);
     run.started = true;
     run.sources.add(source);
     source.onended = () => {
@@ -101,7 +120,7 @@ export function createNarrator(showStatus) {
       finishIfEnded(run);
     };
     setDeadline(run);
-    showStatus("正在朗读…");
+    showStatus("正在用本地 Mili · 苏晴朗读…");
   }
 
   function ensureWorker() {
@@ -138,21 +157,42 @@ export function createNarrator(showStatus) {
     };
   }
 
-  function listen(text) {
-    stop();
-    if (!text?.trim()) return;
-    const run = { id: ++serial, text: text.trim(), sources: new Set(), end: 0 };
+  // Autoplay may suspend the first context until a real tap or key press.
+  // Keep the first line pending, without timing out into system speech.
+  function unlock() {
+    const run = current;
+    if (!run || run.unlocked || run.system || !context) return;
+    void context.resume().then(() => {
+      if (current !== run || run.unlocked || run.system) return;
+      run.unlocked = true;
+      setDeadline(run);
+      sendWhenReady(run);
+    }, () => fail(run));
+  }
+
+  function start(text) {
+    const run = { id: ++serial, text, sources: new Set(), end: 0 };
     current = run;
     if (!window.Worker || !window.AudioContext || !window.WebAssembly) { fallback(run); return; }
     showStatus("正在准备朗读…");
-    setDeadline(run);
     try {
       context ??= new AudioContext();
-      // Unlock audio inside the click handler, before waiting for model initialization.
-      void context.resume().then(() => { run.unlocked = true; sendWhenReady(run); }, () => fail(run));
+      if (context.state === "suspended") showStatus("轻点页面即可开启朗读。");
+      unlock();
       ensureWorker();
     } catch { fail(run, true); }
   }
 
-  return { listen, stop };
+  function enqueue(text) {
+    if (!text?.trim()) return;
+    if (current) queue.push(text.trim());
+    else start(text.trim());
+  }
+
+  function listen(text) {
+    stop();
+    enqueue(text);
+  }
+
+  return { listen, stop, enqueue, unlock };
 }

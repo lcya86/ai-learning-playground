@@ -14,7 +14,7 @@ for (const [name, entry] of Object.entries(manifest.files)) {
     if (error.code !== "ENOENT") throw error;
   });
   if (existing && matches(existing, entry)) continue;
-  const response = await fetch(entry.url, { redirect: "error", signal: AbortSignal.timeout(30_000) });
+  const response = await fetch(entry.url, { redirect: "error", signal: AbortSignal.timeout(90_000) });
   if (!response.ok || !response.body) {
     await response.body?.cancel();
     throw new Error(`无法下载 ${name} (${response.status})`);
