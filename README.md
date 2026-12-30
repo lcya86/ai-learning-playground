@@ -26,6 +26,10 @@ npm start
 
 代码和模型来自 [Mili TTS](https://github.com/kevinzhow/mili-tts) 与[官方模型仓库](https://huggingface.co/kevinzhow/mili-tts)。版本、大小和 SHA-256 固定在 `src/mili-assets.json`，安装目录附带上游 `LICENSE` 与 `NOTICE`。
 
+## 本地语音输入验证
+
+独立的普通话 ASR 验证页支持合成样本和短时录音。模型在浏览器 Worker 中运行，转写写入可编辑草稿。运行 `npm run setup:asr` 和 `npm run start:asr`，然后打开 [本地验证页](http://127.0.0.1:4181/)。[安装与验收记录](./examples/local-asr/README.md)
+
 ## 2.5D 状态模拟场景
 
 用「太空站需要一个带预算和证据的维修模拟」或「温室幼苗养护模拟」进入。例如在维修舱先走到检测台检查旧电池，再到电池架安装备用电池，最后点亮照明。可以点地面或道具、在地图上用方向键移动，也能用场景下方的触屏按钮。走到道具旁后再确认操作。撤销恢复任务资源和道具状态，角色留在原地。

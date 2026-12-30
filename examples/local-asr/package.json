@@ -1,0 +1,9 @@
+{
+  "name": "learning-playground-local-asr",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@sherpaw/asr": "0.3.0",
+    "@sherpaw/preloader": "0.3.0"
+  }
+}

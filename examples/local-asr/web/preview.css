@@ -1,0 +1,13 @@
+:root { color-scheme: light; font: 17px/1.65 'PingFang SC','Noto Sans CJK SC',sans-serif; color:#1a2e30; background:#f2f6f3; }
+* { box-sizing:border-box; }
+body { margin:0; padding:clamp(16px,6vw,70px) 16px; }
+main { max-width:660px; margin:auto; padding:clamp(18px,4vw,42px); background:#fff; border:1px solid #c6d9d2; border-radius:14px; }
+h1 { margin-top:0; margin-bottom:8px; font-size:clamp(23px,4vw,34px); }
+p { margin:8px 0; }
+#status { padding:9px 12px; border-left:4px solid #19765a; background:#e9f5ec; margin-top:17px; }
+.muted { color:#4f6763; font-size:14px; }
+.actions { display:flex; gap:8px; flex-wrap:wrap; margin:18px 0; }
+button { font:inherit; min-height:46px; padding:5px 13px; border:1px solid #96b7aa; border-radius:8px; color:#163e33; background:#ecf4ef; cursor:pointer; }
+button:disabled { opacity:.52; cursor:default; }
+button:focus-visible,textarea:focus-visible { outline:3px solid #207459; outline-offset:3px; }
+textarea { display:block; width:100%; resize:vertical; font:inherit; color:inherit; margin-top:7px; padding:10px; border:1px solid #96b7aa; border-radius:8px; }
