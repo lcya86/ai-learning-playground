@@ -1,6 +1,27 @@
 const $ = (id) => document.getElementById(id);
-const ctx = $("view").getContext("2d");
-let pen = ctx;
+let ctx, pen, hd;
+function useCanvas(error) {
+  if (error) console.warn("回声大陆已切换到像素地图", error);
+  const old = $("view");
+  const canvas = old.cloneNode(false);
+  canvas.width = 480;
+  canvas.height = 260;
+  canvas.dataset.renderer = "canvas";
+  old.replaceWith(canvas);
+  hd?.dispose();
+  hd = null;
+  ctx = pen = canvas.getContext("2d");
+}
+
+// Keep the map, emblems and movement independent of WebGL availability.
+try {
+  const { createIslandView } = await import("./island-hd.js");
+  hd = createIslandView($("view"));
+  $("view").dataset.renderer = "webgl";
+  $("view").addEventListener("webglcontextlost", () => useCanvas(), { once: true });
+} catch (error) {
+  useCanvas(error);
+}
 const ink = "#212138",
   gold = "#ffda82",
   cream = "#fff0bd",
@@ -49,7 +70,7 @@ function hero(x, y, step) {
   box(x + 1, y - 24, 3, 1, cream);
 }
 pen = $("face").getContext("2d");
-hero(15, 30, 0);
+if (!hd) hero(15, 30, 0);
 pen = ctx;
 function tree(x, y, h) {
   oval(x, y, 10, 3, "#24384377");
@@ -110,271 +131,602 @@ function boat(x, y, flash) {
   box(x + 11, y - 21, 8, 4, red);
   if (flash) glow(x - 12, y - 10);
 }
-function sky(t) {
-  for (const [y, c] of [
-    [0, "#524f87"],
-    [9, "#7363a1"],
-    [19, "#9f719f"],
-    [28, "#cc7990"],
-    [36, "#f38b78"],
-    [43, "#ffb173"],
-    [50, "#ffd48d"],
-  ])
-    box(0, y, 360, 57 - y, c);
-  oval(240, 43, 14, 14, "#fff0ad");
-  for (const [x, y, w] of [
-    [32, 19, 41],
-    [178, 33, 48],
-    [270, 15, 36],
-    [71, 26, 25],
-    [300, 26, 59],
-    [5, 38, 52],
-  ]) {
-    box(x, y, w, 2, "#ee99a1");
-    box(x + 7, y - 2, w - 15, 3, "#dd8aa2");
-    box(x - 4, y + 2, w + 11, 1, "#ffc394");
+const W = 480,
+  H = 260,
+  tw = 24,
+  th = 16,
+  cx = 240,
+  cy = 142;
+const palette = {
+  sea: "#357f9d",
+  water: "#47a8b2",
+  pool: "#479cb1",
+  falls: "#59bccc",
+  spring: "#76d8c6",
+  path: "#d3ad69",
+  meadow: "#8bb65b",
+  flowers: "#a5c95c",
+  sand: "#e6c27b",
+  shoal: "#d4b16e",
+  bank: "#b6bc73",
+  marsh: "#569878",
+  forest: "#498361",
+  snow: "#c8dfd7",
+  rock: "#929590",
+  cave: "#41435a",
+  dry: "#be8852",
+};
+const atlas = new Map();
+let state,
+  field,
+  frame,
+  move,
+  hit = [],
+  hover;
+const xOf = (p) => p % field.size,
+  yOf = (p) => Math.floor(p / field.size);
+function point(p, cam) {
+  return [cx + Math.round((xOf(p) - cam[0]) * tw), cy + Math.round((yOf(p) - cam[1]) * th)];
+}
+function water(t) {
+  return ["pool", "water", "sea", "spring", "falls"].includes(t) || (t === "shoal" && field.high);
+}
+function ground([p, icon, prop, item, growth, wet], x, y, t) {
+  const k = atlas.get(p);
+  const n = ((p * 137) ^ (((p + 1023) * 37321) >>> 3)) >>> 0;
+  const X = x - 12,
+    Y = y - 8;
+  const sea = water(k);
+  const c = sea && k === "shoal" ? palette.sea : palette[k] || "#3b6259";
+  box(X, Y, 24, 16, c);
+  if (sea) {
+    for (let i = 0; i < 3; i++) {
+      const u = ((n % 17) + i * 7 + Math.floor(t / (460 + i * 90))) % 18;
+      box(X + u, Y + ((n + i * 7) % 15), 3 + ((n + i) % 4), 1, i === 2 ? "#b5f1cf99" : "#184d7b55");
+    }
+    for (const [d, dx, dy, w, h] of [
+      [-field.size, 0, 0, 24, 2],
+      [field.size, 0, 14, 24, 2],
+      [-1, 0, 0, 2, 16],
+      [1, 22, 0, 2, 16],
+    ]) {
+      if (atlas.has(p + d) && !water(atlas.get(p + d))) {
+        box(X + dx, Y + dy, w, h, "#8ed9c5");
+        box(X + dx, Y + dy, w > 2 ? 14 : 1, h > 2 ? 10 : 1, "#fff5bf");
+      }
+    }
+  } else {
+    for (let i = 0; i < 7; i++) {
+      const dx = ((n >> i) + i * 57) % 20,
+        dy = ((n >> i) + i * 11) % 15;
+      box(X + dx, Y + dy, (i % 4) + 1, 1, i % 3 ? "#203b3221" : "#fff6ab4d");
+    }
+    if (k === "meadow" || k === "flowers" || k === "forest" || k === "bank") {
+      for (let j = 0; j < 2; j++) {
+        const u = X + 3 + ((n + 8 * j) % 17),
+          v = Y + 4 + (((n >>> 6) + j * 8) % 11);
+        box(u, v - 2, 1, 3, "#366f4477");
+        box(u + 1, v - 1, 1, 2, "#c7d96f");
+        if (k === "flowers" || n % 13 === 0) box(u - 1, v - 3, 3, 2, ["#fff2bf", "#f09674", "#ffc146"][n % 3]);
+      }
+    }
+    if (k === "marsh")
+      for (let j = 0; j < 3; j++) {
+        box(X + j * 7, Y + 4 + j * 4, 9, 2, "#6fb4a1");
+        box(X + j * 7 + 2, Y + j * 4, 1, 5, "#285e4d");
+      }
+    if (k === "path") oval(x, y, 12, 6, "#e3c181");
+    if(k==="sand" && atlas.get(p-field.size)==="meadow"){
+      for(let i=0;i<24;i+=3){
+        const h=(n>>>i)%5;
+        box(X+i,Y,3,h,palette.meadow);
+        box(X+i,Y+h,3,1,"#cba261");
+      }
+    }
   }
-  for (let x = 0; x < 360; x++) {
-    const h = Math.round(7 + 4 * Math.cos(x * 0.077) + 3 * Math.sin(x * 0.21));
-    if (x < 200 || x > 264) box(x, 57 - h, 1, h, "#826082");
-    if (x < 95 || x > 317) box(x, 61 - h, 1, h, "#44496d");
+  if (growth && !sea) {
+    box(X, Y, 24, 16, growth === 1 ? "#5ba66188" : "#49a952bf");
+    for (let i = 0; i < 5; i++) {
+      const u = X + 3 + ((n + i * 11) % 18),
+        v = Y + 4 + (((n >>> 5) + i * 7) % 12);
+      box(u - 1, v, 3, 3, "#307e46");
+      if (growth === 2) {
+        const petals = ["#fff3b1", "#ff8a8b", "#ffb842", "#f1cdff"][(n + i) % 4];
+        box(u - 2, v - 2, 5, 2, petals);
+        box(u - 1, v - 3, 3, 4, petals);
+        box(u, v - 2, 1, 2, "#fa773d");
+      }
+    }
   }
-  for (const [y, c] of [
-    [57, "#ba7c89"],
-    [61, "#9b718c"],
-    [69, "#726792"],
-    [80, "#505d85"],
-    [101, "#39577b"],
-    [135, "#2f486c"],
-    [160, "#243c5d"],
-  ])
-    box(0, y, 360, 180 - y, c);
-  for (let i = 0; i < 280; i++) {
-    let y = 58 + ((i * 71) % 121),
-      x = (i * 113 + (Math.floor(t / 450 + i) % 6)) % 360;
-    box(x, y, 2 + (i % 10), 1, i % 3 === 0 ? "#f3d6a933" : "#142b4a4d");
+  if (prop === "水渠" || prop === "陶管") {
+    box(x - 4, y - 8, 8, 16, prop === "陶管" ? "#e77853" : "#805c45");
+    box(x - 2, y - 8, 4, 16, wet ? "#6ed9e5" : "#b6875c");
+    if (growth)
+      for (let i = 0; i < 4; i++) {
+        const dx = x + (i % 2 ? 6 : -8),
+          dy = y - 5 + i * 3;
+        box(dx, dy, 3, 4, "#419246");
+        if (growth > 1) box(dx, dy, 3, 2, "#ffb555");
+      }
   }
-  for (let i = 0; i < 30; i++)
-    box(
-      240 + Math.round(Math.sin(i * 34 + t / 1350) * i * 0.9) - 7,
-      57 + i * 2,
-      (i % 13) + 3,
-      1,
-      i < 10 ? "#ffda87" : "#ffb87a88"
+  if (prop === "木桥" || prop === "栈道") {
+    box(X, Y + 2, 24, 13, ink);
+    for (let i = 0; i < 6; i++) box(X + 4 * i, Y + 3, 3, 10, i % 2 ? "#c58d51" : "#f2bd6a");
+  }
+  if (prop === "垫石")
+    for (const i of [-7, 0, 7]) {
+      oval(x + i, y + 1, 4, 3, ink);
+      oval(x + i, y, 4, 2, "#e3c8ac");
+    }
+  if (p === hover) {
+    ctx.strokeStyle = "#fff2bdcc";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 11.5, 7.5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+function stone(x, y) {
+  oval(x, y, 7, 3, "#23354566");
+  oval(x, y - 3, 6, 4, "#5b6570");
+  oval(x - 1, y - 5, 5, 3, "#a0ab9d");
+  box(x - 3, y - 7, 5, 1, cream);
+}
+function lamp(x, y) {
+  box(x - 1, y - 21, 3, 21, ink);
+  box(x - 4, y - 23, 9, 10, ink);
+  box(x - 3, y - 22, 7, 8, "#f89b42");
+  glow(x, y - 18);
+}
+function butterfly(x, y, t) {
+  const u = x + Math.round(5 * Math.cos(t / 600)),
+    v = y - 10 + Math.round(3 * Math.sin(t / 460));
+  const r = 1 + Math.round(Math.abs(Math.sin(t / 140)) * 3);
+  for(const d of [-1,1]){
+    for(let i=1;i<=r;i++){
+      box(u+d*i,v-i,1,4,"#ae4433");
+      box(u+d*i,v-i,1,3,i===r?cream:"#ff9d41");
+    }
+    box(u+d,v+3,1,1,"#bc5733");
+    box(u+2*d,v+2,1,2,gold);
+  }
+  box(u,v,1,4,ink);
+}
+function drawAnchor(id, x, y, t, w) {
+  if (id === "home") {
+    cabin(x, y, w.lamp === "home" || w.flower);
+    if (w.flower) glow(x + 16, y - 14);
+  }
+  if (id === "grove") {
+    tree(x - 7, y, 39);
+    tree(x + 7, y + 3, 32);
+  }
+  if (id === "garden") {
+    box(x - 14, y - 17, 30, 17, ink);
+    box(x - 13, y - 16, 28, 14, "#57918a");
+    for (let i = 0; i < 12; i++) box(x - i - 3, y - 29 + i, 8 + i * 2, 1, "#aacfae");
+    for (const j of [-10, -3, 4, 11]) box(x + j, y - 17, 1, 15, cream);
+    if (w.crop !== "empty") box(x, y - 10, 3, 9, "#96db6e");
+    if (w.crop === "bloom") glow(x, y - 9);
+  }
+  if (id === "pool") {
+    oval(x, y, 12, 6, "#446978");
+    oval(x, y - 1, 10, 4, "#63c2c6");
+    if (!w.signal || w.mirror === "pool") {
+      box(x - 2, y, 5, 1, cream);
+      box(x, y - 2, 1, 5, cream);
+    }
+  }
+  if (id === "nest") {
+    tree(x, y, 36);
+    oval(x - 3, y - 13, 9, 4, "#75422c");
+    oval(x - 4, y - 17, 5, 4, gold);
+    box(x - 2, y - 18, 1, w.awake ? 3 : 1, ink);
+    if (w.curtain) box(x - 12, y - 15, 19, 6, "#c6a356");
+  }
+  if (id === "bell") {
+    for (const j of [-7, 6]) box(x + j, y - 21, 3, 22, ink);
+    box(x - 9, y - 23, 20, 4, "#744738");
+    oval(x, y - 13, 5, 6, "#ab652f");
+    box(x - 5, y - 15, 8, 7, gold);
+    box(x - 6, y - 9, 13, 2, "#ffe596");
+  }
+  if (id === "rock") {
+    stone(x, y);
+    if (w.lighthouse) {
+      box(x - 6, y - 35, 13, 35, ink);
+      box(x - 5, y - 34, 11, 32, "#fff2ce");
+      box(x - 5, y - 21, 11, 8, red);
+      box(x - 8, y - 38, 17, 4, ink);
+      box(x - 6, y - 48, 13, 10, "#243653");
+      glow(x, y - 43);
+      if (t % 3800 < 900) line(x, y - 43, x + 118, y + 34, "#ffe9baaa");
+    }
+    if (w.mirror === "rock") {
+      box(x - 7, y - 12, 6, 8, "#ddfaff");
+      line(x - 4, y - 11, x + 100, y + 25, "#fffeaf");
+    }
+  }
+  if (id === "dock") {
+    for (let i = 0; i < 10; i++) box(x - 14, y - 8 + i * 4, 30, 3, i % 2 ? "#b97742" : "#d79958");
+    for (const j of [-15, 14]) box(x + j, y + 3, 4, 31, ink);
+    if (w.lamp === "dock") lamp(x - 9, y);
+    boat(x - 28, y + 43, w.signal || t % 2700 < 700);
+  }
+  if (id === "mail" && w.signal) {
+    box(x, y - 14, 3, 14, ink);
+    box(x - 6, y - 16, 14, 9, red);
+    box(x - 4, y - 13, 10, 2, cream);
+  }
+}
+function propAt([p, icon, prop, item, growth, wet, linked], x, y, t) {
+  const k = atlas.get(p),
+    w = state.world;
+  const id = Object.keys(field.anchors).find((id) => field.anchors[id] === p);
+  if (id === "home" || prop === "营地") {
+    const wind = field.wind === "东" ? -1 : field.wind === "西" ? 1 : 0;
+    for (let i = 0; i < 3; i++) {
+      const age = (t / 1100 + i / 3) % 1;
+      oval(
+        Math.round(x + (id === "home" ? 15 : 0) + age * wind * 12),
+        Math.round(y - (id === "home" ? 58 : 20) - age * 15),
+        2 + i,
+        2,
+        "#fffadc66"
+      );
+    }
+  }
+  if (id) drawAnchor(id, x, y, t, w);
+  else if (!prop && !icon && !item) {
+    if (k === "forest" && p % 3 !== 0) tree(x, y, 26 + (p % 17));
+    if (["rock", "snow", "cave"].includes(k) && p % 3 === 0) stone(x, y);
+    if (k === "meadow" && (p * 17) % 43 === 0) tree(x, y, 28);
+  }
+  if (k === "falls") {
+    for (let j = -2; j <= 2; j++) stone(x + 9 * j, y - 23 + Math.abs(j) * 3);
+    for (let j = 0; j < 5; j++) {
+      box(x - 13 + j * 5, y - 28, 5, 30, ["#29678a", "#5dc6dc", "#b0f6e8"][j % 3]);
+      box(x - 12 + j * 5, y - 27 + ((Math.floor(t / 55) + j * 4) % 20), 2, 6, cream);
+      oval(x - 10 + j * 5, y, 5, 2, "#b5f1ff");
+    }
+  }
+  if (icon === "暗") box(x - 12, y - 8, 24, 16, "#191a2c");
+  if (
+    icon &&
+    !["暗", "轮廓"].includes(icon) &&
+    !["falls", "spring", "dry"].includes(k) &&
+    !icon.includes("风车") &&
+    !icon.includes("巨松")
+  ) {
+    box(x - 2, y - 17, 4, 18, ink);
+    box(x - 10, y - 18, 21, 10, ink);
+    box(x - 9, y - 17, 19, 8, "#e2ae64");
+    line(x - 6, y - 13, x + 6, y - 13, "#7e4534");
+  }
+  if (icon === "轮廓" && k !== "falls") {
+    oval(x, y, 7, 3, "#35524677");
+    box(x - 1, y - 13, 2, 12, ink);
+    box(x - 4, y - 12, 10, 5, "#dfaf64");
+  }
+  if (icon.includes("巨松")) tree(x, y, 55);
+  if (icon.includes("风车")) {
+    box(x - 6, y - 26, 12, 26, cream);
+    box(x - 3, y - 11, 6, 11, ink);
+    for (let i = 0; i < 4; i++) {
+      const r = t / 1700 + (i * Math.PI) / 2;
+      for (let d = 3; d < 20; d++)
+        box(x + Math.cos(r) * d, y - 25 + Math.sin(r) * d, d > 9 ? 4 : 2, 3, d > 9 ? gold : ink);
+    }
+  }
+  if (prop === "风铃") {
+    box(x, y - 22, 2, 22, ink);
+    box(x, y - 22, 11, 2, ink);
+    for (let i = 0; i < 3; i++) box(x + 3 + i * 3 + Math.round(Math.sin(t / 360)), y - 19, 2, 6 + i * 2, gold);
+  }
+  if (prop === "路灯") {
+    lamp(x, y);
+    if (linked && field.phase === "夜晚") glow(x, y - 19);
+  }
+  if (prop === "营地") {
+    for (let i = 0; i < 17; i++) box(x - i, y - 17 + i, 2 * i, 1, "#e77646");
+    box(x - 3, y - 10, 7, 10, ink);
+  }
+  if (prop === "菌床")
+    for (const dx of [-4, 2, 5]) {
+      box(x + dx, y - 3, 2, 4, cream);
+      oval(x + dx, y - 4, 3, 2, red);
+    }
+  if (prop === "叶船") {
+    oval(x, y, 7, 2, "#80aa47");
+    box(x, y - 7, 4, 6, cream);
+  }
+  if (prop === "种花")
+    for (let j = -1; j < 2; j++) {
+      box(x + j * 5, y - 7, 2, 7, "#428543");
+      box(x + j * 5 - 1, y - 9 + j, 4, 4, "#ff9671");
+    }
+  if (item === "卵石" || item === "石英砂") stone(x, y);
+  else if (item === "漂木") {
+    line(x - 6, y, x + 5, y - 5, ink);
+    line(x - 6, y - 1, x + 5, y - 6, "#a05a30");
+    line(x - 5, y, x + 4, y - 4, "#f3af65");
+  } else if (item === "芦苇" || item === "藤蔓") {
+    for (let j = -1; j < 2; j++) {
+      box(x + 3 * j, y - 11 + j, 1, 11, "#315e37");
+      box(x + 3 * j - 1, y - 14 + j, 3, 6, item === "芦苇" ? gold : "#4c8932");
+    }
+  } else if (item) {
+    oval(x, y, 4, 2, "#263b3c55");
+    oval(
+      x,
+      y - 3,
+      3,
+      3,
+      { 蜂蜡: gold, 树叶: "#3b8b44", 野花: "#fc8087", 黏土: "#af6042", 蘑菇: red }[item] || "#9ae5ea"
     );
+    box(x - 1, y - 5, 2, 1, cream);
+  }
+  if (((k === "flowers" && p % 2 === 0) || (growth === 2 && p % 3 === 0)) && field.phase !== "夜晚") butterfly(x, y, t);
+  if (field.guest && id === "pier") {
+    box(x - 3, y - 11, 7, 11, red);
+    oval(x, y - 13, 4, 4, cream);
+  }
+  if (id && id !== "path" && id !== "pier") hit.push({ id, x, y });
 }
-function island() {
-  for (let y = 52; y <= 153; y++) {
-    let w = Math.round(117 - Math.abs(y - 103) * 2.15 + Math.sin(y * 0.22) * 3);
-    const x = 152 - w;
-    box(x - 5, y + 21, w * 2 + 11, 3, "#79b0b4");
-    box(x - 3, y + 19, w * 2 + 7, 3, ink);
-    box(x - 2, y + 13, w * 2 + 5, 7, "#603d4c");
-    box(x - 2, y + 6, w * 2 + 5, 8, Math.floor(x / 8) % 2 ? "#914e45" : "#ac6048");
-    box(x - 2, y + 2, w * 2 + 5, 5, "#455039");
-    box(x - 2, y, w * 2 + 5, 3, "#aabb5b");
-    box(x, y, w * 2 + 1, 1, y < 98 ? "#779e56" : "#6f9956");
-  }
-  for (let i = 0; i < 370; i++) {
-    let x = 42 + ((i * 47) % 222),
-      y = 54 + ((i * 67) % 96);
-    if (Math.abs(x - 152) + Math.abs(y - 103) * 2.15 > 107) continue;
-    box(x, y, (i % 5) + 1, 1, i % 3 ? "#648348" : "#a3b352");
-    if (i % 9 === 0) {
-      box(x, y - 2, 1, 3, "#426447");
-      box(x - 1, y - 3, 3, 2, i % 2 ? "#ffac67" : "#ffe893");
-    }
-  }
-  for (let x = 98; x < 248; x++) {
-    let y = 105 + Math.round(Math.sin(x * 0.066) * 5);
-    box(x, y, 1, 8, "#cf9358");
-    box(x, y + 1, 1, 5, "#e3b46d");
-    if (x % 7 === 0) box(x, y + 2, 2, 1, "#bd8356");
-  }
-  for (let i = 0; i < 14; i++) {
-    let x = 238 + i * 5,
-      y = 101 + i * 2;
-    box(x, y, 6, 12, ink);
-    box(x, y, 5, 9, "#b9704d");
-    box(x, y, 5, 2, "#f0b473");
-    if (i % 4 === 0) {
-      box(x + 1, y + 5, 4, 12, ink);
-      box(x + 1, y + 4, 4, 3, "#ffbf78");
-    }
-  }
-  for (const p of [
-    [135, 77, 46],
-    [163, 76, 53],
-    [188, 83, 39],
-    [65, 105, 44],
-    [82, 99, 59],
-    [146, 84, 35],
-  ])
-    tree(...p);
-  oval(148, 133, 23, 9, "#d39d61");
-  oval(148, 132, 21, 8, "#35566b");
-  oval(148, 133, 19, 6, "#48a69f");
-  for (let i = 0; i < 7; i++) box(134 + i * 4, 132 + (i % 4), 4, 1, "#97e0c2");
-  oval(169, 124, 10, 5, "#4c5261");
-  oval(169, 122, 9, 4, "#939895");
-}
-const base = document.createElement("canvas");
-base.width = 360;
-base.height = 180;
-pen = base.getContext("2d");
-island();
-pen = ctx;
 function paint(t) {
-  sky(t);
-  ctx.drawImage(base, 0, 0);
-  const blink = t % 3500 < 180 || (t % 3500 > 320 && t % 3500 < 520);
-  const moored = s.letters.length === 3;
-  boat(moored ? 322 : 296, (moored ? 112 : 76) + Math.round(Math.sin(t / 600)), blink);
-  cabin(110, 103, s.lamp === "home" || s.flower);
-  for (let i = 0; i < 3; i++) oval(125 + i * 4, 39 - i * 7 - (Math.floor(t / 500) % 4), i + 2, i + 2, "#ffdbbc77");
-  const bell = s.signal === "bell" && blink ? 2 : 0;
-  box(226, 74, 4, 24, ink);
-  box(210, 73, 22, 4, ink);
-  box(212, 74, 16, 2, "#d69157");
-  box(214, 77, 2, 4, ink);
-  oval(215 + bell, 85, 5, 6, ink);
-  oval(215 + bell, 85, 4, 5, "#ed9641");
-  box(209 + bell, 88, 13, 3, ink);
-  box(210 + bell, 88, 11, 2, gold);
-  box(214 + bell, 91, 3, 2, gold);
-  oval(194, 93, 10, 4, "#593941");
-  oval(194, 91, 9, 3, "#d39455");
-  const by = s.awake ? 84 : 88;
-  oval(194, by, 6, 4, ink);
-  oval(194, by, 5, 3, cream);
-  box(199, by, 4, 2, "#fe9449");
-  box(195, by - 1, s.awake ? 2 : 3, s.awake ? 2 : 1, ink);
-  if (s.awake) {
-    box(199, 73, 2, 4, gold);
-    box(199, 78, 2, 1, gold);
+  frame = requestAnimationFrame(paint);
+  const pos = field.pos;
+  const cam = [xOf(pos), yOf(pos)];
+  if (move) {
+    const f = Math.min(1, (t - move.start) / move.ms);
+    cam[0] += (xOf(move.next) - cam[0]) * f;
+    cam[1] += (yOf(move.next) - cam[1]) * f;
+    if (f === 1) move.done();
   }
-  if (s.curtain) {
-    box(181, 80, 3, 17, ink);
-    box(181, 78, 23, 4, "#d4b260");
-    box(183, 82, 20, 2, "#86633e");
-  }
-  const flowerX = s.flower ? 97 : 81;
-  box(flowerX, 99, 2, 6, "#3b7542");
-  glow(flowerX, 98);
-  box(flowerX - 3, 104, 8, 3, "#a34f47");
-  if (s.lamp === "dock") {
-    box(291, 112, 3, 15, ink);
-    box(288, 109, 9, 9, ink);
-    glow(292, 113);
-  }
-  if (s.mirror === "rock") {
-    line(97, 89, 169, 116, "#fff899");
-    box(166, 113, 7, 7, ink);
-    box(167, 114, 5, 5, cream);
-    if (blink && !moored) line(169, 116, 284, 66, cream);
-  } else if (s.mirror === "pool" && (s.seen || blink)) {
-    box(143, 129, 5, 1, cream);
-    box(145, 127, 1, 5, cream);
-  }
-  if (s.signal) {
-    oval(316, 135, 9, 3, red);
-    box(314, 124, 3, 12, ink);
-    box(310, 122, 12, 8, "#ffdf8b");
-    box(311, 125, 9, 2, ink);
-    if (s.letters.length) box(310, 118, 9, 5, "#fff4dd");
-  }
-  // Greenhouse behind the path. The seed and the blooming plant stay on the island.
-  box(140, 73, 23, 15, ink);
-  box(141, 74, 21, 13, "#447277");
-  for (let i = 0; i < 8; i++) box(148 - i, 66 + i, 7 + 2 * i, 1, "#80bba0");
-  line(139, 74, 151, 64, cream);
-  line(151, 64, 163, 74, cream);
-  for (const x of [141, 151, 161]) box(x, 73, 1, 14, "#9dc596");
-  box(139, 87, 25, 3, "#733f39");
-  if (s.crop !== "empty") {
-    box(146, 81, 2, 6, "#aad967");
-    box(144, 82, 5, 2, "#88c667");
-    if (s.crop === "bloom") {
-      glow(146, 79);
-      glow(156, 81);
+  if (hd) {
+    try {
+      hd.draw(state, atlas, cam, t, hover, move);
+      return;
+    } catch (error) {
+      useCanvas(error);
     }
   }
-  const [x, y] = position(t);
-  hero(x, y, motion ? Math.round(Math.sin(t / 67)) : 0);
-  if (s.lamp === "hand") glow(x + 9, y - 7);
-  if (s.mirror === "bag") box(x - 9, y - 10, 4, 5, "#b7ffff");
-  requestAnimationFrame(paint);
-}
-
-let s,
-  places,
-  motion,
-  started = false;
-function position(now) {
-  if (!motion) return places[s.at];
-  const { from, to, start, duration, finish } = motion;
-  const f = Math.max(0, Math.min(1, (now - start) / duration));
-  if (f === 1 && !motion.arrived) {
-    motion.arrived = true;
-    finish();
+  box(0, 0, W, H, field.phase === "夜晚" ? "#1c243b" : "#324e56");
+  hit = [];
+  for (const tile of field.tiles) ground(tile, ...point(tile[0], cam), t);
+  for (const tile of field.tiles) {
+    const [x, y] = point(tile[0], cam);
+    const fade = y > cy && y < cy + 42 && Math.abs(x - cx) < 19;
+    if (fade) ctx.globalAlpha = 0.5;
+    propAt(tile, x, y, t);
+    ctx.globalAlpha = 1;
   }
-  return from.map((v, i) => Math.round(v + (to[i] - v) * f));
+  const gap = state.longWish?.guide?.cell;
+  if (gap != null && field.tiles.some(([p]) => p === gap)) {
+    const [x, y] = point(gap, cam);
+    ctx.strokeStyle = "#fff2a3";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 12, 8, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  hero(cx, cy + 3, move ? Math.round(Math.sin(t / 61)) : 0);
+  if (state.world.lamp === "hand" || field.bag.提灯) glow(cx + 9, cy - 6);
+  if (state.world.mirror === "bag") box(cx - 9, cy - 10, 4, 5, "#b7ffff");
+  if (field.phase === "黄昏") box(0, 0, W, H, "#ef68352b");
+  if (field.phase === "夜晚") {
+    const shade = ctx.createRadialGradient(
+      cx,
+      cy,
+      15,
+      cx,
+      cy,
+      field.bag.提灯 || state.world.lamp === "hand" ? 185 : 107
+    );
+    shade.addColorStop(0, "#10153422");
+    shade.addColorStop(1, "#12162fdb");
+    box(0, 0, W, H, shade);
+    for (const [p, , prop] of field.tiles)
+      if (prop === "路灯") {
+        const [x, y] = point(p, cam);
+        glow(x, y - 18);
+      }
+  }
+  if (field.rain)
+    for (let i = 0; i < 100; i++) {
+      const x = (i * 59) % W,
+        y = (i * 87 + Math.floor(t / 5)) % H;
+      line(x, y, x - 2, y + 6, "#ddf2ff88");
+    }
+  // Distant horizon above the scrolling near field.
+  const sky =
+    field.phase === "夜晚"
+      ? ["#293753", "#667191", "#ffe2a6"]
+      : field.phase === "黄昏"
+      ? ["#b66f81", "#ffbd81", "#ffebae"]
+      : ["#76bbcd", "#ffe8a8", "#fff2bd"];
+  const dusk=field.phase==="夜晚";
+  const horizon=ctx.createLinearGradient(0,0,0,24);
+  horizon.addColorStop(0,sky[0]);
+  horizon.addColorStop(1,sky[1]);
+  box(0,0,W,38,horizon);
+  oval(310,13,14,14,"#fffad237");
+  oval(310,13,9,9,sky[2]);
+  if(dusk) oval(314,10,8,8,sky[0]);
+  for(let i=0;i<7;i++){
+    const x=Math.round((i*91+t/920)%552)-35,y=6+(i*17)%10;
+    if(dusk){box(x,y,2,2,cream);continue;}
+    oval(x,y,15,1,"#fff5daac");oval(x+6,y-2,7,2,"#fff5daac");box(x+13,y+3,10,1,cream);
+  }
+  const ridge=dusk?"#35455f":"#699997",forest=dusk?"#203649":"#336361";
+  for (let i = 0; i < W; i++) {
+    const b = i + cam[0] * 2;
+    const h = 21 + Math.round(5 * Math.sin(b / 24) + 3 * Math.cos(b / 11) + 3 * Math.cos(b / 33));
+    box(i,h,1,38-h,ridge);
+    const k=30+Math.round(3*Math.sin(b/29)+3*Math.sin(b/10)+Math.sin(i*7));
+    box(i,k,1,38-k,forest);
+    if(i%4===0){
+      const height=3+(i*23)%7;
+      box(i,k-height,1,height+2,forest);box(i-1,k-height+3,3,height,forest);
+    }
+  }
+  const mist = ctx.createLinearGradient(0, 36, 0, 62);
+  mist.addColorStop(0,forest);
+  mist.addColorStop(1,forest+"00");
+  box(0, 36, W, 26, mist);
 }
 export function showIsland(snapshot) {
-  s = snapshot.world;
-  places = snapshot.places;
-  motion = null;
-  if (!started) {
-    started = true;
-    requestAnimationFrame(paint);
+  state = snapshot;
+  field = state.field;
+  move = null;
+  if (!field.delta) atlas.clear();
+  // Keep the visual calendar on devices using the Canvas map as well.
+  const grass = { 春: "#8bb65b", 夏: "#649644", 秋: "#c59b4f", 冬: "#d4e2df" };
+  palette.meadow = grass[field.season] || grass.春;
+  palette.forest = { 春: "#498361", 夏: "#38683b", 秋: "#995e30", 冬: "#99b5b6" }[field.season] || "#498361";
+  for (const [p, k] of field.atlas) atlas.set(+p, k);
+  if (!frame) frame = requestAnimationFrame(paint);
+  if ($("journal").open) drawAtlas();
+}
+export function drawAtlas() {
+  const a = $("atlas"),
+    g = a.getContext("2d");
+  if (!field) return;
+  const ids = Array.from(atlas.keys());
+  let lo = field.size,
+    hi = 0,
+    top = field.size,
+    bot = 0;
+  for (const p of ids) {
+    lo = Math.min(lo, xOf(p));
+    hi = Math.max(hi, xOf(p));
+    top = Math.min(top, yOf(p));
+    bot = Math.max(bot, yOf(p));
+  }
+  const r = Math.min(a.width / (hi - lo + 5), a.height / (bot - top + 5));
+  const point = (p) => [
+    Math.round(a.width / 2 + (xOf(p) - (lo + hi) / 2) * r),
+    Math.round(a.height / 2 + (yOf(p) - (top + bot) / 2) * r),
+  ];
+  g.fillStyle = "#eee1b9";
+  g.fillRect(0, 0, a.width, a.height);
+  for (const [p, k] of atlas) {
+    g.fillStyle = palette[k];
+    g.fillRect(...point(p), Math.ceil(r), Math.ceil(r));
+  }
+  for (const [p, k] of field.works) {
+    g.fillStyle = { 水渠: "#267897", 陶管: "#267897", 路灯: "#faae22", 种花: "#ff857c" }[k] || "#794b34";
+    g.fillRect(...point(p), Math.max(2, Math.ceil(r)), Math.max(2, Math.ceil(r)));
+  }
+  for (const p of [field.anchors.home, ...field.sites.map(([p]) => p), field.pos]) {
+    const [x, y] = point(p);
+    g.fillStyle = p === field.pos ? red : ink;
+    g.fillRect(x - 2, y - 2, 5, 5);
   }
 }
-export async function walk(path, signal) {
-  let from = places[s.at];
-  for (const id of path) {
-    signal.throwIfAborted();
-    const to = places[id];
-    const duration = Math.max(210, Math.hypot(to[0] - from[0], to[1] - from[1]) * 10);
-    await new Promise((resolve, reject) => {
-      const abort = () => {
-        motion = null;
-        reject(signal.reason);
-      };
-      signal.addEventListener("abort", abort, { once: true });
-      motion = {
-        from,
-        to,
-        start: performance.now(),
-        duration,
-        finish() {
-          signal.removeEventListener("abort", abort);
-          resolve();
-        },
-      };
-    });
-    from = to;
-  }
-}
-
-export function onLandmark(select) {
-  const icons = {
-    home: [105, 86],
-    grove: [72, 86],
-    bell: [215, 85],
-    nest: [193, 90],
-    garden: [151, 81],
-    dock: [280, 120],
-    pool: [145, 133],
-    rock: [170, 122],
-    mail: [317, 127],
-  };
-  $("view").addEventListener("click", (event) => {
-    if (!s) return;
-    const rect = $("view").getBoundingClientRect();
-    const x = ((event.clientX - rect.left) * 360) / rect.width,
-      y = ((event.clientY - rect.top) * 180) / rect.height;
-    const distance = ([, p]) => Math.hypot(p[0] - x, p[1] - y);
-    const nearest = Object.entries(icons).sort((a, b) => distance(a) - distance(b))[0];
-    if (distance(nearest) < 24) select(nearest[0]);
+export function walk(next, signal, fast = false) {
+  if (next == null) return;
+  return new Promise((resolve) => {
+    const done = () => {
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    move = { next, ms: fast ? 45 : 154, start: performance.now(), done };
+    signal.addEventListener("abort", done, { once: true });
   });
 }
+export function onLandmark(select, walkTo) {
+  function target(event) {
+    const r = $("view").getBoundingClientRect();
+    if (hd) return hd.pick((event.clientX - r.left) / r.width, (event.clientY - r.top) / r.height);
+    const x = ((event.clientX - r.left) * W) / r.width,
+      y = ((event.clientY - r.top) * H) / r.height;
+    if (!field || y < 38) return {};
+    const p = field.pos + Math.round((x - cx) / tw) + Math.round((y - cy) / th) * field.size;
+    const icon = hit.find((v) => Math.abs(v.x - x) < 11 && y <= v.y + 6 && y >= v.y - 21);
+    return { id: icon?.id, p: atlas.has(p) ? p : null };
+  }
+  const land = $("view").parentElement;
+  land.onmousemove = (e) => {
+    hover = target(e).p;
+  };
+  land.onmouseleave = () => {
+    hover = null;
+  };
+  land.onclick = (e) => {
+    const { id, p } = target(e);
+    if (id) select(id);
+    else if (p != null) walkTo(p);
+  };
+}
+
+// Tiny travel emblems use the same pixel palette as the scene.
+function emblem(canvas,draw){
+  pen=canvas.getContext("2d");
+  draw();
+  pen=ctx;
+}
+emblem($("crest"),()=>{
+  oval(16,16,15,15,ink);
+  oval(16,16,14,14,gold);
+  oval(16,16,12,12,"#315968");
+  oval(19,12,5,5,"#ff9652");
+  for(let i=0;i<10;i++){
+    box(12-i,9+i,2*i+1,1,i<4?cream:"#82c79b");
+    box(12,9+i,i+1,1,i<4?"#b5e5d9":"#32817b");
+  }
+  for(let j=0;j<3;j++) box(7+j*2,20+j*2,18-j*4,1,"#8ce0da");
+  box(24,4,1,7,cream);box(21,7,7,1,cream);
+});
+const journeyIcons=[
+  ()=>{
+    for(let i=0;i<5;i++){
+      const x=3+i*3;
+      box(x,3,3,13,[ "#4994ac","#a6faff","#58c2d5",cream,"#64d3db"][i]);
+      box(x,2,3,2,"#81ecd9");
+      oval(x+1,15+(i%2),2,1,i%2?"#6cc9d3":cream);
+    }
+    box(7,9,1,3,cream);box(13,5,1,3,"#69c1de");
+  },
+  ()=>{
+    for (const d of [-1,1]) {
+      oval(10+5*d,7,4,5,"#e47244");
+      oval(10+5*d,6,3,3,gold);
+      oval(10+4*d,13,3,3,"#ffaf58");
+      box(10+6*d,4,2,2,cream);
+      line(10,8,10+d*2,4,cream);
+    }
+    box(9,7,3,8,ink);
+  },
+  ()=>{
+    oval(10,10,8,6,"#e88466");
+    for(let i=-2;i<=2;i++){
+      oval(10+i*3,7+Math.abs(i),2,4,"#ffb38a");
+      line(10+i*3,6+Math.abs(i),10+i,15,cream);
+    }
+    box(7,15,7,2,"#ffc579");
+  },
+  ()=>{
+    oval(10,10,8,8,gold); oval(10,10,6,6,"#346775");
+    for(let i=0;i<5;i++){
+      box(10+i,8-i,3,3,"#ff7958"); box(8-i,10+i,3,3,cream);
+    }
+    box(9,9,3,3,ink);
+  },
+  ()=>{
+    box(4,9,13,9,"#e99e5b");box(6,11,4,5,cream);box(12,11,3,7,"#723844");
+    box(13,3,3,6,"#ac6552");
+    for(let i=0;i<8;i++){box(10-i,2+i,i*2+1,1,"#ed7150");box(10-i,2+i,2,1,gold)}
+  },
+  ()=>{
+    oval(9,10,7,7,gold);oval(12,7,6,6,"#244851");
+    box(15,4,1,5,cream);box(13,6,5,1,cream);box(9,10,2,2,cream);
+  }
+];
+Array.from($("trail").children).forEach((button,i)=>{
+  const symbol=document.createElement("canvas");
+  symbol.width=symbol.height=20;
+  symbol.setAttribute("aria-hidden","true");
+  emblem(symbol,journeyIcons[i]);
+  button.prepend(symbol);
+});

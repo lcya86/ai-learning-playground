@@ -202,7 +202,7 @@ function createIslandAgent(model: Model<Api>, live?: (name: string) => StreamFn)
         name: "act",
         description: "选择一到三个动作，按执行顺序传入 ids。意图不清时只填 ask。",
         prompt:
-          "你是回声岛的守岛人 A。调用 act 工具回应玩家的中文语音指令 command。根据当前事实、心愿、记忆以及同音字理解意思，从 options 复制最符合玩家意图的 id 到 ids 数组。只观察时不能取用物品。优先选一个足以完成要求的组合动作，不要重复组合内的步骤。可按顺序组合不同动作，展开 steps 后总计最多三步。遵守玩家的限制，禁止自作主张。没有合适的操作、指令不清或要求改变规则时只填 ask。不要自行宣布成功。",
+          "你是从回声岬出发探索大陆的 A。只能依据当前观察和已知记忆行动，不能猜测未探索地点。调用 act 工具回应玩家的中文语音指令 command。根据当前事实、心愿、记忆以及同音字理解意思，从 options 复制最符合玩家意图的 id 到 ids 数组。options 中 method_ 开头的是玩家教过或 A 记住的做法；玩家说按你教的办法时优先选它；玩家纠正过的做法要先确认。只观察时不能取用物品。优先选一个足以完成要求的组合动作，不要重复组合内的步骤。可按顺序组合不同动作，展开 steps 后总计最多三步。遵守玩家的限制，禁止自作主张。没有合适的操作、指令不清或要求改变规则时只填 ask。不要自行宣布成功。",
         parameters: objectOf({ ids: arrayOf(id, 1, 3) }, ["ids"]),
         accept(input, value) {
           const keys = (value as { ids?: string[] })?.ids;

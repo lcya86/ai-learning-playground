@@ -3,27 +3,50 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>回声岛 · AI 学习游乐场</title>
+    <title>回声大陆 · AI 学习游乐场</title>
     <link rel="stylesheet" href="/island.css" />
     <script type="module" src="/island.js"></script>
   </head>
   <body>
     <main>
       <header>
-        <div>
-          <h1>回声岛</h1>
-          <small id="mode">正在打开存档…</small>
-        </div>
-        <a href="/">返回游乐场</a>
+        <canvas id="crest" width="32" height="32" aria-hidden="true"></canvas>
+        <h1>回声大陆</h1>
+        <small id="mode">正在打开存档…</small>
+        <button id="open-journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1Z M12 5v15 M6 8h3 M6 12h3"/></svg>手帐</button>
+        <a href="/" aria-label="返回游乐场"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H4v14h5 M10 12h11m-5-5 5 5-5 5"/></svg><span class="long">返回游乐场</span><span class="short">返回</span></a>
       </header>
       <article>
-        <canvas
-          id="view"
-          width="360"
-          height="180"
-          aria-label="木屋在左，温室在中间，雏鸟和雾钟在右，潮池在下方，码头在远海边。点地标查看操作。"
-        ></canvas>
+        <div class="scene">
+        <div class="land">
+          <canvas
+            id="view"
+            width="480"
+            height="260"
+            aria-label="点地面行走，点家附近的地标查看操作。也可用方向键移动。"
+          ></canvas>
+          <div class="weather"><span id="local"></span><span id="time"></span></div>
+          <div id="busy" hidden aria-live="polite"></div>
+        </div>
+        <div class="walkbar">
+          <div id="hint"></div>
+          <div class="pad" aria-label="移动方向">
+            <button data-dir="北" aria-label="向北">↑ 北</button><button data-dir="西" aria-label="向西">← 西</button>
+            <button data-dir="东" aria-label="向东">东 →</button><button data-dir="南" aria-label="向南">↓ 南</button>
+          </div>
+        </div>
+        <div class="trail" id="trail">
+          <button data-trip="沿溪向上走">循水声</button><button data-trip="跟着蝴蝶">追蝴蝶</button>
+          <button data-trip="沿海岸走">沿海岸</button><button data-trip="随便逛逛">随便逛逛</button>
+          <button data-trip="回家">沿路回家</button><button id="rest">休息</button>
+        </div>
+          <div class="nearby">
+            <div id="gear" hidden></div>
+            <div id="actions" aria-label="附近物品和动作"></div>
+          </div>
+        </div>
         <section>
+          <div class="letter">
           <div class="row">
             <canvas id="face" width="32" height="32" aria-hidden="true"></canvas>
             <div aria-live="polite">
@@ -33,26 +56,72 @@
             <button id="listen" disabled>重听</button>
           </div>
           <div id="result" role="status"></div>
+          </div>
+          <div class="quick-say" aria-label="点一句说给 A 听">
+            <span>点一句说给 A</span>
+            <button type="button" id="say-wish" hidden>打招呼</button>
+            <button type="button" data-say="别踩花坡">别踩花坡</button>
+            <button type="button" data-say="我们一起去看蝴蝶">去看蝴蝶</button>
+            <button type="button" id="say-river" data-say="沿溪向上走">沿溪走走</button>
+          </div>
+          <div id="longwish" hidden>
+            <div id="lw-head"></div>
+            <p id="lw-text"></p>
+            <div id="lw-reason"></div>
+            <ul id="lw-progress"></ul>
+            <div id="lw-actions" class="bar"></div>
+          </div>
+          <div class="choice-head"><span>接下来做什么</span><button id="more" disabled>更多动作</button></div>
           <nav aria-label="告诉 A 你的想法"></nav>
+          <div class="composer">
           <div class="bar">
             <button id="mic" disabled>语音指挥</button>
             <button id="stop" disabled>停一下</button>
-            <button id="more" disabled>更多动作</button>
             <button id="pause" disabled>自由探索</button>
           </div>
+          <form id="talk">
+            <input
+              id="command"
+              aria-label="告诉 A"
+              maxlength="72"
+              autocomplete="off"
+              placeholder="和 A 说说你的想法…"
+            />
+            <button>告诉 A</button>
+          </form>
           <div id="transcript" aria-live="polite"></div>
           <div id="status" role="status"></div>
+          </div>
           <div class="speech-options">
             <label><input id="auto-speak" type="checkbox" checked /> 自动朗读</label>
             <label><input id="barge-in" type="checkbox" /> 开口打断</label>
             <small id="mic-state" role="status">开启后，仅在朗读时监听打断</small>
           </div>
           <div id="narration" role="status"></div>
+
         </section>
       </article>
-      <footer><span id="facts"></span><span id="saved"></span></footer>
-      <details>
-        <summary>回声手帐 · <span id="count">0</span> 个心愿已实现</summary>
+      <details id="journal">
+        <summary>
+          回声手帐 · <span id="count">0</span> 个心愿已实现 · <span id="shared-count">0</span> 段共同经历
+        </summary>
+        <button id="back-to-map">↑ 回到地图</button>
+        <footer><span id="saved"></span><span id="facts"></span></footer>
+        <h2>我们的地图</h2>
+        <canvas id="atlas" width="420" height="200" aria-label="已见地形，红点标出 A 的位置"></canvas>
+        <p id="sites"></p>
+        <h2>探索约定</h2>
+        <p id="rules"></p>
+        <h2>长期心愿</h2>
+        <div id="longwishes"></div>
+        <h2>共同经历</h2>
+        <ul id="shared"></ul>
+        <h2>A 学会的做法</h2>
+        <p class="hint">说“以后都这样”可以教 A 记住做法；说“不对，下次先问问我”会让它先确认；这里可以逐条忘掉。</p>
+        <ul id="methods"></ul>
+        <h2>A 的习惯和偏好</h2>
+        <ul id="habits"></ul>
+        <h2>最近发生的事</h2>
         <ol id="memories"></ol>
         <button id="erase" disabled>删除本岛存档</button>
       </details>
